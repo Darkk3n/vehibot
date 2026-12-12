@@ -225,3 +225,4 @@ CLAUDE.local.md
 .claude/settings.local.json
 .env
 .aws-sam/
+.DS_Store
