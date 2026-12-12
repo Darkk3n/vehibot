@@ -1,0 +1,111 @@
+# VehiBot
+
+Telegram bot (plus a minimal web chat) that records and answers, in natural language, everything about a user's vehicles: data, documents, service history and due dates. 100% serverless on AWS.
+Entry for the CódigoFacilito + AWS hackathon, "Copilotos inteligentes" challenge.
+
+## Team
+- Paco: infrastructure, data, encryption, domain.
+- Gerardo: Telegram, AI engine, conversational experience, React chat page.
+- Ports in `application/ports` are agreed and reviewed in a PR before either side builds on them.
+
+## MVP scope
+In: owner registration, vehicles, insurance policy and registration card, events, maintenance plans with reminders, natural-language queries, field-level encryption.
+Out: full frontend or mobile app, images/voice, REPUVE/insurer/workshop integrations, WhatsApp. Do not add these.
+
+## Stack
+- Python 3.12, boto3, AWS SAM. Region `us-east-1`.
+- Lambda (arm64, no VPC), API Gateway HTTP API, SQS, DynamoDB on-demand (single table `vehibot`), KMS, EventBridge Scheduler, S3 + CloudFront, SSM Parameter Store, CloudWatch.
+- Bedrock Converse API with tool use. Lightest model (Nova Micro/Lite or Claude Haiku), `maxTokens` 400.
+- Web: React (Vite), a single chat view.
+
+## Commands
+`make test` · `make lint` · `make build` · `make deploy` · `make web` · `sam build` · `sam deploy --config-env dev`
+Local access uses `aws sso login` (temporary credentials).
+
+## Layout
+```
+src/vehibot/
+  domain/          entities, value objects, pure rules
+  application/     ports, use_cases, tools (JSON schemas -> use cases)
+  infrastructure/  dynamodb, kms, bedrock, telegram
+  interfaces/      Lambda handlers: webhook, worker, web_chat, reminders
+infra/bootstrap.yaml   OIDC, GitHub roles, execution role, boundary, CloudTrail
+web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,deploy-prod}.yml
+```
+
+## Architecture rules
+- Dependencies: `interfaces -> application -> domain`; `infrastructure` implements the ports in `application`.
+- `domain` never imports boto3 or anything AWS, does no I/O and does not log.
+- The model never touches the database. It only calls tools, which are use cases.
+- Authorization is done in code, never by the model: the owner id comes from the authenticated message and is injected into every query.
+- Flow: Telegram -> `POST /webhook` (check `X-Telegram-Bot-Api-Secret-Token`, dedupe `update_id`, enqueue, return 200) -> SQS -> engine -> `sendMessage`. Web uses synchronous `POST /chat` over the same use cases.
+
+## Data rules
+- Partition by owner; no table scans. Due dates use sparse GSI1 (`GSI1PK = DUE`, `GSI1SK = <isoDate>#<ownerId>#<vehId>`).
+- Every item, on every write, gets: `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, `version`, `source` (telegram|web|scheduler), `requestId`, and `deletedAt` when soft-deleted. The repository fills them in, not the use case.
+- Updates require the version read (optimistic locking). No physical deletes.
+- `userId` is an internal ULID. Never expose the Telegram id in logs or audit fields.
+
+## Security rules
+- Encrypt per field (KMS envelope, AES-GCM, cached data keys): plates, VIN, policy number, registration card number. Only `vin_last4` stays in clear.
+- Tools return placeholders (e.g. `{{PLACA:veh1}}`) for sensitive values; code substitutes them just before sending. Never put decrypted values in a prompt.
+- Every decrypt writes an audit item (`AUDIT#...`, action, userId, source, requestId, TTL 90 days).
+- Public repo: no secrets, ever. Bot token lives in SSM (SecureString); deploys use GitHub OIDC.
+
+## IAM and infrastructure
+- All resources, roles, permissions, alarms and tags are defined in `template.yaml` (bootstrap items in `infra/bootstrap.yaml`) and change only by PR. Never create or edit them in the console.
+- One least-privilege role per function: `vehibot-${Env}-{webhook,motor,webchat,reminders,scheduler}-role`.
+  - webhook: send to SQS, put idempotency item, read webhook secret. No table reads, KMS or Bedrock.
+  - motor: consume SQS, Get/Put/Update/Query, KMS on the field key (context `app=vehibot`), invoke the chosen model, read bot token. No Delete or Scan.
+  - webchat: as motor, without SQS or Telegram token.
+  - reminders: query GSI1, update `ultimo_aviso`, read bot token. Never decrypts.
+  - scheduler: invoke the reminders function only (`aws:SourceAccount` in trust).
+- Every role created by the template carries the `vehibot-boundary` permissions boundary.
+- No `"Resource": "*"` for Bedrock; list exact ARNs (inference profile and base models if cross-region).
+- KMS key admins may rotate or schedule deletion; only motor and webchat roles encrypt/decrypt.
+- Tag everything: `Project=vehibot`, `Env`, `Owner`, `ManagedBy=sam`.
+
+## Environments and deployment
+- `Env` = `dev` | `prod` in all names, SSM paths (`/vehibot/${Env}/...`) and tags. `samconfig.toml` has `[dev]` and `[prod]`, no secrets.
+- dev (`vehibot-dev`): auto-deploys on merge to `main`; test bot; LOG_LEVEL DEBUG; engine concurrency 2.
+- prod (`vehibot-prod`): manual or `v*` tag through the GitHub `production` environment, approved by the other person; demo bot; LOG_LEVEL INFO; concurrency 5.
+- prod uses a reviewed change set, `AutoPublishAlias: live`, `Canary10Percent5Minutes` with alarm rollback, stack termination protection, and `DeletionPolicy: Retain` on the table and KMS key.
+- Check CloudFormation drift before each prod deploy.
+- CI on every PR: ruff, mypy, pytest, `sam validate --lint`, cfn-guard, IAM Access Analyzer policy validation.
+- Workflows declare only `id-token: write` and `contents: read`.
+
+## Maintenance rules
+- A plan is due at whichever comes first: km or date.
+- Logging an event resets that plan and recalculates GSI1SK.
+- On odometer update, warn if under 1,000 km remain.
+- Daily reminders cover the next 15 days; do not resend within 7 days (`ultimo_aviso`).
+- Suggested defaults: oil 10,000 km / 6 months; major service 40,000 km / 24 months; tire rotation 10,000 km; new tires 50,000 km / 5 years; battery 3 years; documents by their expiry date.
+
+## Conversation rules
+- Reply to users in Mexican Spanish with local date format.
+- Never invent data. If there is no record, say so and offer to register it.
+- With more than one vehicle and none named, ask which by alias.
+- Keep the last 6 turns as context (TTL 1 h).
+
+## Code conventions
+- Type hints checked with mypy, lint with ruff, tests with pytest using fake ports.
+- English names in code; Spanish in user-facing messages.
+
+## Logging (required for every action)
+- Powertools Logger, structured JSON, INFO / WARNING / ERROR. DEBUG only locally and in dev, never in prod. Log retention 7 days.
+- Fields: timestamp, level, service, action, userId, source, requestId, updateId, durationMs; errorType and stack trace on errors.
+- Use cases log through an `AppLogger` port. Handlers use `@logger.inject_lambda_context`.
+- Never log plates, VIN, policy numbers, tokens or full user messages.
+
+## Never
+- Commit secrets.
+- Put sensitive data in logs or LLM prompts.
+- Create resources billed by the hour (NAT Gateway, EC2, RDS).
+
+## Workflow
+- One branch per task (`feat/03-cifrado-sobre`); the other person reviews the PR before merging to `main`.
+- If behind schedule, cut stage 4 scope (spending summary, km estimation), never encryption.
+
+## References
+@docs/architecture.md
+@docs/data-model.md
