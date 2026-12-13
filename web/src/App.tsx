@@ -1,0 +1,167 @@
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { ApiError, DEMO, sendMessage, startSession } from "./api";
+
+type Message = { id: number; role: "user" | "bot"; text: string };
+
+const TOKEN_KEY = "vehibot.token";
+const WELCOME =
+  "¡Hola! Soy VehiBot. Pregúntame por tus vehículos, documentos, servicios o lo que tengas pendiente.";
+const SUGGESTIONS = ["¿Qué tengo pendiente?", "¿Cuál es la placa del Vocho?", "Ayer le cambié el aceite"];
+
+/** Renders **bold** and line breaks as React elements, never as raw HTML. */
+function formatted(text: string): ReactNode[] {
+  return text.split("\n").flatMap((line, i) => {
+    const parts = line
+      .split(/(\*\*[^*]+\*\*)/g)
+      .map((chunk, j) =>
+        chunk.startsWith("**") && chunk.endsWith("**") ? (
+          <strong key={j}>{chunk.slice(2, -2)}</strong>
+        ) : (
+          chunk
+        ),
+      );
+    return i === 0 ? parts : [<br key={`br${i}`} />, ...parts];
+  });
+}
+
+function Login({ onToken }: { onToken: (token: string) => void }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      onToken(await startSession(code.trim()));
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status < 500
+          ? "Ese código no es válido o ya expiró. Pide otro al bot."
+          : "No pudimos conectar. Intenta de nuevo.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="login" onSubmit={submit}>
+      <h2>Entra con tu código</h2>
+      <p>
+        Escríbele <code>/web</code> a VehiBot en Telegram y te dará un código de 6 dígitos.
+      </p>
+      <input
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        placeholder="123456"
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+        aria-label="Código de acceso"
+      />
+      <button type="submit" disabled={busy || (!DEMO && code.length !== 6)}>
+        {busy ? "Entrando…" : DEMO ? "Entrar (demo)" : "Entrar"}
+      </button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
+}
+
+function Chat({ token, onExpired }: { token: string; onExpired: () => void }) {
+  const [messages, setMessages] = useState<Message[]>([{ id: 0, role: "bot", text: WELCOME }]);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
+
+  async function send(text: string) {
+    const message = text.trim();
+    if (!message || busy) return;
+    setDraft("");
+    setBusy(true);
+    setMessages((m) => [...m, { id: m.length, role: "user", text: message }]);
+    try {
+      const reply = await sendMessage(message, token);
+      setMessages((m) => [...m, { id: m.length, role: "bot", text: reply }]);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return onExpired();
+      setMessages((m) => [
+        ...m,
+        { id: m.length, role: "bot", text: "Perdón, algo falló. ¿Lo intentas de nuevo?" },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="chat" aria-label="Conversación con VehiBot">
+      <div className="messages" aria-live="polite">
+        {messages.map((m) => (
+          <div key={m.id} className={`bubble ${m.role}`}>
+            {formatted(m.text)}
+          </div>
+        ))}
+        {busy && <div className="bubble bot typing" aria-label="VehiBot está escribiendo">•••</div>}
+        <div ref={endRef} />
+      </div>
+      {messages.length === 1 && (
+        <div className="suggestions">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} type="button" onClick={() => send(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(draft);
+        }}
+      >
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Escribe un mensaje…"
+          maxLength={2000}
+          aria-label="Mensaje"
+          autoFocus
+        />
+        <button type="submit" disabled={busy || !draft.trim()}>
+          Enviar
+        </button>
+      </form>
+    </section>
+  );
+}
+
+export function App() {
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
+
+  function save(value: string | null) {
+    if (value) sessionStorage.setItem(TOKEN_KEY, value);
+    else sessionStorage.removeItem(TOKEN_KEY);
+    setToken(value);
+  }
+
+  return (
+    <main className="app">
+      <header>
+        <h1>
+          Vehi<span>Bot</span>
+        </h1>
+        <p>Tu copiloto para el auto: datos, documentos, servicios y recordatorios.</p>
+        {DEMO && <span className="badge">Modo demo</span>}
+      </header>
+      {token ? <Chat token={token} onExpired={() => save(null)} /> : <Login onToken={save} />}
+      <footer>
+        También en Telegram. Tus placas y números de póliza se guardan cifrados.
+      </footer>
+    </main>
+  );
+}

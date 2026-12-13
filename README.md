@@ -66,6 +66,8 @@ tests/{unit,integration}/
    curl "$(aws cloudformation describe-stacks --stack-name vehibot-dev --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue" --output text)"
    ```
 
+Web chat: `cd web && npm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode.
+
 `make deploy` only targets dev. Prod is deployed from GitHub Actions with approval from the other team member.
 
 ## Progress
@@ -77,7 +79,7 @@ tests/{unit,integration}/
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | ⏳ |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | ⏳ |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
-| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | ⏳ |
+| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold (demo mode until `/chat` exists) |
 
 ## Security
 
