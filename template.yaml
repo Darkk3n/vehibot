@@ -12,6 +12,12 @@ Parameters:
   OwnerTag:
     Type: String
     Default: vehibot-team
+  WebOrigins:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: >-
+      Origins allowed to call the web chat routes from a browser (CORS). Add the CloudFront
+      URL once the page is hosted.
   ModelId:
     Type: String
     Default: us.amazon.nova-2-lite-v1:0
@@ -52,6 +58,20 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20
         ThrottlingRateLimit: 10
+      # Web chat calls Bedrock synchronously and the account can't reserve concurrency, so
+      # these routes get tighter limits to bound model spend.
+      RouteSettings:
+        "POST /chat":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
+        "POST /chat/session":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 1
+      CorsConfiguration:
+        AllowOrigins: !Ref WebOrigins
+        AllowMethods: [POST]
+        AllowHeaders: [content-type, authorization]
+        MaxAge: 600
       Tags:
         Project: vehibot
         Env: !Ref Env
@@ -352,8 +372,8 @@ Resources:
 
   # ------------------------------------------------------------- Field key
   # Envelope encryption of plates, VIN, policy and registration numbers (docs/data-model.md).
-  # Only the engine role (and the web chat role, when it exists) may use it, and only with
-  # context app=vehibot. People can manage the key but never encrypt or decrypt with it.
+  # Only the engine and web chat roles may use it, and only with context app=vehibot.
+  # People can manage the key but never encrypt or decrypt with it.
   # Retained like the table: deleting the key would make retained data unreadable.
   FieldKey:
     Type: AWS::KMS::Key
@@ -410,7 +430,9 @@ Resources:
           - Sid: FieldCrypto
             Effect: Allow
             Principal:
-              AWS: !GetAtt MotorRole.Arn
+              AWS:
+                - !GetAtt MotorRole.Arn
+                - !GetAtt WebchatRole.Arn
             Action: [kms:GenerateDataKey, kms:Decrypt]
             Resource: "*"
             Condition:
@@ -443,6 +465,89 @@ Resources:
             Condition:
               StringEquals:
                 kms:EncryptionContext:app: vehibot
+
+  WebchatFieldKeyPolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !Ref WebchatRole
+      PolicyName: field-key
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: FieldKey
+            Effect: Allow
+            Action: [kms:GenerateDataKey, kms:Decrypt]
+            Resource: !GetAtt FieldKey.Arn
+            Condition:
+              StringEquals:
+                kms:EncryptionContext:app: vehibot
+
+  WebchatLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/vehibot-${Env}-webchat
+      RetentionInDays: 7
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # As the motor role, without the queue or the bot token (CLAUDE.md). Its field-key grant is
+  # WebchatFieldKeyPolicy above, for the same reason as the motor's.
+  WebchatRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-webchat-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: webchat
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${WebchatLogGroup.Arn}
+              - Sid: Data
+                # No DeleteItem and no Scan: soft deletes only, every read keyed by owner.
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query, dynamodb:ConditionCheckItem]
+                Resource: !GetAtt Table.Arn
+              - Sid: ModelProfile
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+              - Sid: ModelThroughProfileOnly
+                # The `us.` profile routes to these Regions; base models only through it.
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/${Base}
+                    - Base: !Select [1, !Split ["us.", !Ref ModelId]]
+                  - !Sub
+                    - arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/${Base}
+                    - Base: !Select [1, !Split ["us.", !Ref ModelId]]
+                  - !Sub
+                    - arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/${Base}
+                    - Base: !Select [1, !Split ["us.", !Ref ModelId]]
+                Condition:
+                  StringEquals:
+                    bedrock:InferenceProfileArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
 
   # ------------------------------------------------------------ Functions
   WebhookFunction:
@@ -501,6 +606,39 @@ Resources:
             FunctionResponseTypes: [ReportBatchItemFailures]
             ScalingConfig:
               MaximumConcurrency: !If [IsProd, 5, 2]
+
+  # Synchronous: the HTTP API waits at most 30 s for an integration.
+  WebchatFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: [WebchatLogGroup, WebchatFieldKeyPolicy]
+    Metadata:
+      BuildMethod: python-uv
+    Properties:
+      FunctionName: !Sub vehibot-${Env}-webchat
+      Description: Web chat. One-time code login and chat over the same engine.
+      CodeUri: src/
+      Handler: vehibot.interfaces.web_chat.handler
+      Role: !GetAtt WebchatRole.Arn
+      Timeout: 29
+      MemorySize: 512
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          MODEL_ID: !Ref ModelId
+          FIELD_KEY_ARN: !GetAtt FieldKey.Arn
+      Events:
+        Session:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /chat/session
+        Chat:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /chat
 
 Outputs:
   TableName:

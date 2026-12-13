@@ -8,38 +8,21 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-import boto3
 from aws_lambda_powertools import Logger
 from aws_lambda_powertools.utilities import parameters
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
 from vehibot.application.ports.context import RequestContext
-from vehibot.application.ports.security import FieldCipher
-from vehibot.application.tools.registry import ToolRegistry
-from vehibot.application.use_cases.chat_tools import ChatTools
-from vehibot.application.use_cases.converse import Converse
 from vehibot.application.use_cases.handle_telegram_message import (
     HandleTelegramMessage,
     TelegramMessage,
 )
+from vehibot.application.use_cases.web_access import IssueWebCode
 from vehibot.domain.value_objects.enums import Source
-from vehibot.infrastructure.bedrock.client import DEFAULT_MODEL_ID, BedrockLlmClient
-from vehibot.infrastructure.dynamodb import (
-    DynamoAuditLog,
-    DynamoDocumentRepository,
-    DynamoEventRepository,
-    DynamoOwnerRepository,
-    DynamoPlanRepository,
-    DynamoTable,
-    DynamoVehicleRepository,
-)
-from vehibot.infrastructure.dynamodb.conversation import DynamoConversationStore
 from vehibot.infrastructure.dynamodb.dedupe import EngineClaim
-from vehibot.infrastructure.kms.field_cipher import KmsFieldCipher
-from vehibot.infrastructure.logging import PowertoolsAppLogger
-from vehibot.infrastructure.system import SystemClock, UlidGenerator
 from vehibot.infrastructure.telegram.client import TelegramChannel
 from vehibot.infrastructure.telegram.updates import from_queue_body
+from vehibot.interfaces.wiring import build_wiring
 
 logger = Logger(service="vehibot")
 
@@ -75,41 +58,16 @@ _app: MotorApp | None = None
 
 
 def _build() -> MotorApp:
-    clock = SystemClock()
-    table = DynamoTable(boto3.client("dynamodb"), os.environ["TABLE_NAME"], clock)
-    owners = DynamoOwnerRepository(table)
-    ids = UlidGenerator()
-    app_logger = PowertoolsAppLogger(logger)
-    cipher: FieldCipher = KmsFieldCipher(
-        boto3.client("kms"),
-        os.environ["FIELD_KEY_ARN"],
-        DynamoAuditLog(table, clock, ids),
-        app_logger,
-    )
-    tools = ChatTools(
-        owners,
-        DynamoVehicleRepository(table),
-        DynamoDocumentRepository(table),
-        DynamoEventRepository(table),
-        DynamoPlanRepository(table),
-        cipher,
-        ids,
-        clock,
-    )
-    engine = Converse(
-        llm=BedrockLlmClient(
-            boto3.client("bedrock-runtime"), os.environ.get("MODEL_ID", DEFAULT_MODEL_ID)
-        ),
-        tools=ToolRegistry(tools.handlers()),
-        store=DynamoConversationStore(table, clock),
-        cipher=cipher,
-        clock=clock,
-        logger=app_logger,
-    )
+    wired = build_wiring(logger)
     token = str(parameters.get_parameter(os.environ["BOT_TOKEN_PARAM"], decrypt=True))
     return MotorApp(
         HandleTelegramMessage(
-            owners, EngineClaim(table, clock), engine, TelegramChannel(token), app_logger
+            wired.owners,
+            EngineClaim(wired.table, wired.clock),
+            wired.engine,
+            TelegramChannel(token),
+            wired.logger,
+            IssueWebCode(wired.logins, wired.clock),
         )
     )
 

@@ -53,4 +53,4 @@ deploy: build  ## Deploys dev only; prod goes through GitHub Actions with approv
 		--role-arn arn:aws:iam::$$ACCOUNT:role/vehibot-cfn-exec-role
 
 web:
-	@if [ -f web/package.json ]; then cd web && npm run dev; else echo "web/ not set up yet"; fi
+	@if [ -f web/package.json ]; then cd web && pnpm dev; else echo "web/ not set up yet"; fi

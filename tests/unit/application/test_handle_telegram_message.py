@@ -4,8 +4,10 @@ from vehibot.application.ports.context import RequestContext
 from vehibot.application.use_cases.converse import ConverseRequest, ConverseResult
 from vehibot.application.use_cases.handle_telegram_message import (
     ERROR_REPLY,
+    WEB_NOT_REGISTERED,
     HandleTelegramMessage,
     TelegramMessage,
+    is_web_command,
 )
 from vehibot.domain.entities.owner import Owner
 from vehibot.domain.value_objects.enums import Source
@@ -63,7 +65,15 @@ def run(
     engine: FakeEngine,
     channel: FakeChannel | None = None,
     once: FakeOnce | None = None,
+    message: TelegramMessage = MESSAGE,
+    issued: list[str] | None = None,
 ) -> tuple[FakeChannel, FakeLogger]:
+    issued = issued if issued is not None else []
+
+    def issue(owner_id: object, ctx: RequestContext) -> str:
+        issued.append(str(owner_id))
+        return "ABCD-EFGH"
+
     channel = channel or FakeChannel()
     logger = FakeLogger()
     handle = HandleTelegramMessage(
@@ -72,8 +82,9 @@ def run(
         engine,
         channel,
         logger,
+        issue,  # type: ignore[arg-type]
     )
-    handle(MESSAGE, CTX)
+    handle(message, CTX)
     return channel, logger
 
 
@@ -128,3 +139,32 @@ def test_redelivered_update_is_skipped() -> None:
     assert len(engine.calls) == 1
     assert channel.sent == []
     assert logger.records[-1][1] == "duplicate delivery skipped"
+
+
+def test_web_command_variants() -> None:
+    assert is_web_command("/web")
+    assert is_web_command("  /WEB@VehiBot ")
+    assert not is_web_command("/webhook")
+    assert not is_web_command("quiero la web")
+    assert not is_web_command("")
+
+
+def test_web_command_gives_a_code_without_the_model() -> None:
+    engine = FakeEngine(ConverseResult("no", OWNER, 1))
+    issued: list[str] = []
+    channel, logger = run(
+        Owner(OWNER, "Ana"), engine, message=TelegramMessage(42, 4242, "/web"), issued=issued
+    )
+    assert engine.calls == []
+    assert issued == [str(OWNER)]
+    assert channel.sent[0][0] == 42 and "ABCD-EFGH" in channel.sent[0][1]
+    logged = " ".join(str(v) for _, m, f in logger.records for v in [m, *f.values()])
+    assert "ABCD-EFGH" not in logged
+
+
+def test_web_command_needs_registration() -> None:
+    engine = FakeEngine(ConverseResult("no", OWNER, 1))
+    issued: list[str] = []
+    channel, _ = run(None, engine, message=TelegramMessage(42, 4242, "/web"), issued=issued)
+    assert engine.calls == [] and issued == []
+    assert channel.sent == [(42, WEB_NOT_REGISTERED)]

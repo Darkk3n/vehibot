@@ -25,6 +25,7 @@ from vehibot.application.ports.repositories import (
 )
 from vehibot.application.ports.security import AuditEntry, AuditLog, FieldCipher
 from vehibot.application.ports.system import AppLogger, Clock, IdGenerator
+from vehibot.application.ports.web_login import WebLoginStore
 
 __all__ = [
     "AppLogger",
@@ -51,4 +52,5 @@ __all__ = [
     "ToolSpec",
     "ToolUse",
     "VehicleRepository",
+    "WebLoginStore",
 ]

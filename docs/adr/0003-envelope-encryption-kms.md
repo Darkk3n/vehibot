@@ -12,7 +12,7 @@ Plates, VIN, policy numbers and registration card numbers identify a person and 
 - Envelope encryption: AES-256-GCM locally with a KMS data key; the encrypted data key travels with the ciphertext (format in `docs/data-model.md`).
 - Encryption context `{app: vehibot, field, owner}`, also used as GCM associated data. The permissions boundary only allows KMS calls with `app=vehibot`.
 - Data keys cached in the Lambda container (5 minutes, 1,000 uses), per field and owner.
-- The key policy grants `GenerateDataKey`/`Decrypt` only to the engine role (the web chat role joins when it exists). People can manage and rotate the key, never decrypt.
+- The key policy grants `GenerateDataKey`/`Decrypt` only to the engine and web chat roles. People can manage and rotate the key, never decrypt.
 - Every reveal writes an audit entry before decrypting.
 - Implemented with `cryptography` (AESGCM) instead of the AWS Encryption SDK: four fields, one key, no multi-key or streaming needs, and a much smaller package.
 

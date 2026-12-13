@@ -33,7 +33,8 @@ EventBridge Scheduler ──► reminders λ ──► GSI1 (due dates) ──�
 |---|---|---|---|---|
 | GET | `/health` | none | Liveness: `{"status":"ok","statusCode":200,"message":"VehiBot service is healthy","timestamp":"<UTC ISO-8601>"}` | Stage 0 |
 | POST | `/webhook` | Telegram secret token header | Telegram updates | Stage 2 |
-| POST | `/chat` | TBD | Web chat | Stage 5 |
+| POST | `/chat/session` | one-time code from the bot's `/web` command | `{code}` → `{token}` (valid 12 h) | Stage 5 |
+| POST | `/chat` | `Authorization: Bearer <token>` | `{message}` → `{reply}`; 401 asks for a new code | Stage 5 |
 
 ## Domain model
 
@@ -82,7 +83,7 @@ tests/{unit,integration}/
    curl "$(aws cloudformation describe-stacks --stack-name vehibot-dev --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue" --output text)"
    ```
 
-Web chat: `cd web && npm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode.
+Web chat: `cd web && pnpm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode. To log in, send `/web` to the bot and type the code it replies with (valid 10 minutes, once). Browser calls need the page's origin in the `WebOrigins` template parameter (default `http://localhost:5173`).
 
 `make deploy` only targets dev. Prod is deployed from GitHub Actions with approval from the other team member.
 
@@ -115,7 +116,7 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | 🚧 table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · 🚧 `POST /webhook` (secret check, dedupe, enqueue), engine worker on the queue, conversation store, Nova 2 Lite grant (Gerardo) |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | 🚧 use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · 🚧 field key, KMS envelope cipher with cached data keys, audit entry on every reveal, wired into the engine (Francisco) |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
-| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold (demo mode until `/chat` exists) · 🚧 deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks (canary still to add) |
+| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold · 🚧 `/chat/session` + `/chat` backend, `/web` login code (Gerardo) · 🚧 deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks (canary still to add) · ⏳ S3 + CloudFront hosting |
 
 ## Security
 
