@@ -1,4 +1,4 @@
-.PHONY: install test lint format build deploy web guard policies
+.PHONY: install test lint format build deploy web guard policies diagram
 
 AWS_ARGS := --profile vehibot --region us-east-2
 
@@ -54,3 +54,6 @@ deploy: build  ## Deploys dev only; prod goes through GitHub Actions with approv
 
 web:
 	@if [ -f web/package.json ]; then cd web && pnpm dev; else echo "web/ not set up yet"; fi
+
+diagram:  ## Regenerate docs/assets/architecture.svg from docs/assets/aws-icons
+	uv run python scripts/build_architecture_diagram.py

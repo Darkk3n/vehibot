@@ -14,13 +14,24 @@ Vehicle information is scattered: a policy PDF in an email, the registration car
 
 ## Architecture
 
-```
-Telegram ──► API Gateway (HTTP API) ──► webhook λ ──► SQS ──► engine λ ──► Bedrock (Converse + tools)
-                 │   POST /webhook                               │
-                 │   POST /chat  ◄── web chat (React, S3+CloudFront)  └──► use cases ──► DynamoDB (single table)
-                 │   GET  /health   (public, no auth)                                  └──► KMS (field encryption)
-EventBridge Scheduler ──► reminders λ ──► GSI1 (due dates) ──► Telegram sendMessage
-```
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="VehiBot architecture: Telegram and the web chat reach API Gateway; the webhook function queues updates in SQS for the motor function; motor and webchat call Bedrock tools that run use cases over DynamoDB and KMS; EventBridge Scheduler runs the reminders function daily." width="100%">
+</p>
+
+How a message flows:
+
+| | Step | What happens |
+|---|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/aws-icons/users-dark.svg"><img src="docs/assets/aws-icons/users.svg" width="32" alt="User"></picture> | 1. Telegram user | Writes to the bot. Telegram calls our webhook with the secret token header. |
+| <img src="docs/assets/aws-icons/api-gateway.svg" width="32" alt="Amazon API Gateway"> | 2. API Gateway (HTTP API) | Routes `POST /webhook`, `POST /chat/session`, `POST /chat` and the public `GET /health`. Throttled per route. |
+| <img src="docs/assets/aws-icons/lambda-function.svg" width="32" alt="AWS Lambda function"> | 3. `webhook` function | Checks `X-Telegram-Bot-Api-Secret-Token`, dedupes `update_id`, enqueues and answers 200 right away. |
+| <img src="docs/assets/aws-icons/sqs-queue.svg" width="32" alt="Amazon SQS queue"> | 4. SQS updates queue + DLQ | Decouples Telegram from the model; failed messages land in the dead-letter queue. |
+| <img src="docs/assets/aws-icons/lambda-function.svg" width="32" alt="AWS Lambda function"> | 5. `motor` function (engine) | Runs the tool-use loop and replies with Telegram `sendMessage`. `webchat` runs the same engine synchronously for `POST /chat`. |
+| <img src="docs/assets/aws-icons/bedrock.svg" width="32" alt="Amazon Bedrock"> | 6. Amazon Bedrock | Nova 2 Lite through the Converse API. The model only picks tools; each tool is a use case. |
+| <img src="docs/assets/aws-icons/dynamodb-table.svg" width="32" alt="Amazon DynamoDB table"> | 7. DynamoDB single table | Owner-scoped reads and writes, optimistic locking, sparse `GSI1` for due dates. |
+| <img src="docs/assets/aws-icons/kms.svg" width="32" alt="AWS KMS"> | 8. AWS KMS | Envelope encryption of plates, VIN, policy and registration numbers. |
+| <img src="docs/assets/aws-icons/eventbridge-scheduler.svg" width="32" alt="Amazon EventBridge Scheduler"> | 9. EventBridge Scheduler → `reminders` | Daily run that queries `GSI1` for the next 15 days and messages the owner. Never decrypts. *(Stage 4)* |
+| <img src="docs/assets/aws-icons/cloudfront.svg" width="32" alt="Amazon CloudFront"> | Web chat hosting | React page served from S3 through CloudFront. *(Stage 5)* |
 
 - **Clean Architecture:** `interfaces → application → domain`; `infrastructure` implements the ports. Enforced by `tests/unit/test_architecture.py`.
 - **The model never touches the database.** It can only call tools, which are use cases; the owner id comes from the authenticated message.
@@ -52,7 +63,25 @@ Pure Python in `src/vehibot/domain` (no AWS, no I/O, no logging). Key design: [d
 
 ## Stack
 
-Python 3.12 · AWS SAM · Lambda (arm64) · API Gateway HTTP API · SQS · DynamoDB on-demand · KMS · EventBridge Scheduler · Bedrock (Nova 2 Lite) · S3 + CloudFront · SSM Parameter Store · CloudWatch · GitHub Actions with OIDC · React (Vite).
+Python 3.12 (boto3, Powertools) · AWS SAM · React (Vite) · GitHub Actions with OIDC. Everything runs in `us-east-2`, serverless and pay-per-use: nothing is billed by the hour.
+
+| | Service | Used for |
+|---|---|---|
+| <img src="docs/assets/aws-icons/lambda.svg" width="40" alt="AWS Lambda"> | **AWS Lambda** (arm64, no VPC) | One function per job: `health`, `webhook`, `motor`, `webchat`; `reminders` *(Stage 4)* |
+| <img src="docs/assets/aws-icons/api-gateway.svg" width="40" alt="Amazon API Gateway"> | **Amazon API Gateway** (HTTP API) | Public routes with per-route throttling |
+| <img src="docs/assets/aws-icons/sqs.svg" width="40" alt="Amazon SQS"> | **Amazon SQS** | Updates queue between webhook and engine, with a DLQ; engine concurrency 2 (dev) / 5 (prod) |
+| <img src="docs/assets/aws-icons/bedrock.svg" width="40" alt="Amazon Bedrock"> | **Amazon Bedrock** | Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`) through the Converse API with tool use |
+| <img src="docs/assets/aws-icons/dynamodb.svg" width="40" alt="Amazon DynamoDB"> | **Amazon DynamoDB** (on-demand) | Single table `vehibot-${Env}`, sparse `GSI1` for due dates, TTL for conversation, dedupe and audit items |
+| <img src="docs/assets/aws-icons/kms.svg" width="40" alt="AWS KMS"> | **AWS KMS** | Field key for envelope encryption (AES-GCM, cached data keys), rotation on |
+| <img src="docs/assets/aws-icons/eventbridge.svg" width="40" alt="Amazon EventBridge"> | **Amazon EventBridge Scheduler** | Daily reminders run *(Stage 4)* |
+| <img src="docs/assets/aws-icons/s3.svg" width="40" alt="Amazon S3"> | **Amazon S3** | Web chat static files *(Stage 5)* and deploy artifacts |
+| <img src="docs/assets/aws-icons/cloudfront.svg" width="40" alt="Amazon CloudFront"> | **Amazon CloudFront** | HTTPS delivery of the web chat *(Stage 5)* |
+| <img src="docs/assets/aws-icons/systems-manager.svg" width="40" alt="AWS Systems Manager"> | **AWS Systems Manager Parameter Store** | Bot tokens and webhook secret as SecureString under `/vehibot/${Env}/` |
+| <img src="docs/assets/aws-icons/cloudwatch.svg" width="40" alt="Amazon CloudWatch"> | **Amazon CloudWatch** | Structured JSON logs with 7-day retention; alarms arrive with the prod canary *(Stage 5)* |
+| <img src="docs/assets/aws-icons/cloudformation.svg" width="40" alt="AWS CloudFormation"> | **AWS CloudFormation** (via SAM) | `vehibot-dev` / `vehibot-prod` stacks, change sets, drift checks |
+| <img src="docs/assets/aws-icons/iam.svg" width="40" alt="AWS IAM"> | **AWS IAM** | One least-privilege role per function, GitHub OIDC roles, `vehibot-boundary` |
+| <img src="docs/assets/aws-icons/cloudtrail.svg" width="40" alt="AWS CloudTrail"> | **AWS CloudTrail** | `vehibot-trail` records management API activity in the project (who changed what) |
+| <img src="docs/assets/aws-icons/budgets.svg" width="40" alt="AWS Budgets"> | **AWS Budgets** | Cost alert for the project |
 
 ## Repository layout
 
@@ -61,12 +90,30 @@ src/vehibot/
   domain/          entities, value objects, pure rules (no AWS, no I/O)
   application/     ports, use cases, tools (JSON schemas -> use cases)
   infrastructure/  dynamodb, kms, bedrock, telegram
-  interfaces/      Lambda handlers (health, webhook, worker, web_chat, reminders)
+  interfaces/      Lambda handlers (health, webhook, motor, web_chat)
 infra/bootstrap.yaml   one-time account bootstrap (OIDC, roles, boundary, CloudTrail, budget)
+infra/guard/           cfn-guard rules for both templates
 template.yaml          workload stack (vehibot-dev / vehibot-prod)
-docs/                  architecture, data model, prerequisites, ADRs
+scripts/               deploy gates and IAM policy validation
+web/                   React (Vite) chat page
+docs/                  architecture, data model, prerequisites, ADRs, assets (diagram, AWS icons)
 tests/{unit,integration}/
 ```
+
+Where each AWS service lives in the code:
+
+| | Folder | Talks to |
+|---|---|---|
+| <img src="docs/assets/aws-icons/lambda-function.svg" width="32" alt="AWS Lambda function"> | `src/vehibot/interfaces/` | Lambda handlers: API Gateway events (`health`, `webhook`, `web_chat`) and SQS batches (`motor`) |
+| <img src="docs/assets/aws-icons/dynamodb-table.svg" width="32" alt="Amazon DynamoDB table"> | `src/vehibot/infrastructure/dynamodb/` | DynamoDB: repositories, audit log, conversation store, dedupe; `table.py` fills the audit attributes |
+| <img src="docs/assets/aws-icons/data-encryption-key.svg" width="32" alt="Data encryption key"> | `src/vehibot/infrastructure/kms/` | KMS: `KmsFieldCipher` (envelope encryption, data-key cache) |
+| <img src="docs/assets/aws-icons/bedrock.svg" width="32" alt="Amazon Bedrock"> | `src/vehibot/infrastructure/bedrock/` | Bedrock Converse API client |
+| <img src="docs/assets/aws-icons/sqs-queue.svg" width="32" alt="Amazon SQS queue"> | `src/vehibot/interfaces/webhook.py` | SQS: enqueue Telegram updates |
+| <img src="docs/assets/aws-icons/ssm-parameter-store.svg" width="32" alt="Parameter Store"> | `src/vehibot/infrastructure/telegram/` | Telegram Bot API (`sendMessage`); the handlers read the bot token from Parameter Store (cached by Powertools) |
+| <img src="docs/assets/aws-icons/cloudformation.svg" width="32" alt="AWS CloudFormation"> | `template.yaml`, `infra/bootstrap.yaml` | Every resource, role and tag (SAM / CloudFormation); alarms join in Stage 5 |
+| <img src="docs/assets/aws-icons/iam-permissions.svg" width="32" alt="IAM permissions"> | `infra/guard/`, `scripts/validate_policies.py` | cfn-guard rules and IAM Access Analyzer checks run in CI |
+
+AWS icons: [`docs/assets/aws-icons/`](docs/assets/aws-icons/README.md) holds the few official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/) this README uses (release 2025-07-31), not the whole package.
 
 ## Getting started
 
@@ -120,9 +167,19 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 
 ## Security
 
-- Public repo: no secrets, ever. Bot tokens live in SSM SecureString; deploys use GitHub OIDC (no AWS keys).
-- Field-level encryption, audit item on every decrypt, no sensitive data in logs or LLM prompts.
-- `GET /health` is the only unauthenticated route; it reads no data and is throttled.
+| | Control | How |
+|---|---|---|
+| <img src="docs/assets/aws-icons/encrypted-data.svg" width="32" alt="Encrypted data"> | **Field-level encryption** | Plates, VIN, policy and registration numbers are sealed with KMS envelope encryption (AES-GCM, context `app=vehibot` + field + owner) and stored only as ciphertext. Only `vin_last4` stays in clear. |
+| <img src="docs/assets/aws-icons/data-encryption-key.svg" width="32" alt="Data encryption key"> | **Field key nobody can read by hand** | The key policy lets only the `motor` and `webchat` roles generate and decrypt data keys. Project admins can rotate or schedule deletion, not decrypt. The key is retained if the stack is deleted. |
+| <img src="docs/assets/aws-icons/dynamodb-table.svg" width="32" alt="Amazon DynamoDB table"> | **Audit on every reveal** | An `AUDIT#` item (who, which field, why, 90-day TTL) is written *before* the decrypt call; if the write fails, nothing is decrypted. |
+| <img src="docs/assets/aws-icons/bedrock.svg" width="32" alt="Amazon Bedrock"> | **The model never sees secrets or the database** | Tools return placeholders such as `{{PLACA:veh1}}`, filled in just before the message is sent. The owner id comes from the authenticated message, never from the model. |
+| <img src="docs/assets/aws-icons/iam-role.svg" width="32" alt="IAM role"> | **One least-privilege role per function** | `vehibot-${Env}-{health,webhook,motor,webchat}-role` today, plus `reminders` and `scheduler` in Stage 4; no `Delete`, no `Scan`, exact Bedrock ARNs. |
+| <img src="docs/assets/aws-icons/iam-permissions.svg" width="32" alt="IAM permissions"> | **Permissions boundary** | Every role carries `vehibot-boundary`, which also denies KMS calls without `app=vehibot`. CI checks it with cfn-guard and IAM Access Analyzer. |
+| <img src="docs/assets/aws-icons/iam-temporary-credential.svg" width="32" alt="IAM temporary security credential"> | **No long-lived AWS keys** | GitHub Actions deploys through OIDC roles (prod only from the approved `production` environment); people use `aws login` temporary credentials. |
+| <img src="docs/assets/aws-icons/ssm-parameter-store.svg" width="32" alt="Parameter Store"> | **Public repo, no secrets** | Bot tokens and the webhook secret live in Parameter Store as SecureString; the account id is resolved at run time. |
+| <img src="docs/assets/aws-icons/api-gateway.svg" width="32" alt="Amazon API Gateway"> | **Small public surface** | `GET /health` is the only unauthenticated route and reads no data. `/webhook` checks Telegram's secret header, `/chat` needs a bearer token. Every route is throttled. |
+| <img src="docs/assets/aws-icons/cloudwatch-logs.svg" width="32" alt="Amazon CloudWatch Logs"> | **Clean logs** | Structured JSON with `userId` (internal ULID), never plates, VIN, policy numbers, tokens, Telegram ids or full user messages. |
+| <img src="docs/assets/aws-icons/cloudtrail.svg" width="32" alt="AWS CloudTrail"> | **Traceability** | `vehibot-trail` records management API activity; every item stores `createdBy`, `updatedBy`, `source` and `requestId`; prod deploys check drift first. |
 
 ## Team
 
