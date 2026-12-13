@@ -11,6 +11,7 @@ from vehibot.application.tools.catalog import (
     MAINTENANCE_KINDS,
     TOOLS,
     GetHistory,
+    GetVehicle,
     LogService,
     RegisterVehicle,
     SetPlan,
@@ -104,6 +105,23 @@ def test_non_numeric_cost_is_an_error_result() -> None:
     args = {"alias": "V", "fecha": "2026-12-11", "descripcion": "x", "costo": "mil pesos"}
     outcome = all_echo().execute("registrar_servicio", args, call())
     assert outcome.is_error and "costo" in str(outcome.content["error"])
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, None),
+        ([], None),
+        (["Placa"], frozenset({"placa"})),
+        ("placa, vin", frozenset({"placa", "vin"})),
+    ],
+)
+def test_get_vehicle_fields_accept_a_list_or_a_string(raw: object, expected: object) -> None:
+    args: dict[str, object] = {"alias": "Vocho"}
+    if raw is not None:
+        args["campos"] = raw
+    cmd = BY_NAME["consultar_vehiculo"].parse(args)
+    assert isinstance(cmd, GetVehicle) and cmd.fields == expected
 
 
 def test_history_limit_is_clamped() -> None:

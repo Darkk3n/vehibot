@@ -230,6 +230,23 @@ def test_get_vehicle_returns_placeholders_and_scopes_by_owner(w: World) -> None:
     assert other.is_error and other.content["error"] == NO_VEHICLES
 
 
+def test_get_vehicle_returns_only_the_requested_fields(w: World) -> None:
+    w.vocho(vin="3VWFE21C04M000001")
+    outcome = w.run("consultar_vehiculo", alias="Vocho", campos=["placa"])
+    assert outcome.content == {"alias": "Vocho", "placa": "{{PLACA:1}}"}
+    # The VIN was not asked for, so no marker was held for it: the first one is VIN:1.
+    vin = w.run("consultar_vehiculo", alias="Vocho", campos="vin")
+    assert vin.content == {"alias": "Vocho", "vin": "{{VIN:1}}"}
+    km = w.run("consultar_vehiculo", alias="Vocho", campos=["kilometraje"])
+    assert set(km.content) == {"alias", "kilometraje", "kilometraje_al"}
+
+
+def test_get_vehicle_rejects_unknown_fields(w: World) -> None:
+    w.vocho()
+    outcome = w.run("consultar_vehiculo", alias="Vocho", campos=["poliza"])
+    assert outcome.is_error and "campos" in str(outcome.content["error"])
+
+
 def test_unknown_alias_lists_the_real_ones(w: World) -> None:
     w.vocho()
     outcome = w.run("consultar_vehiculo", alias="Tsuru")

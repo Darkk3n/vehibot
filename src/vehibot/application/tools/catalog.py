@@ -66,6 +66,8 @@ class RegisterVehicle:
 @dataclass(frozen=True, slots=True)
 class GetVehicle:
     alias: str
+    # Only these fields (plus the alias); None means all of them.
+    fields: frozenset[str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +166,24 @@ def _vin(args: Mapping[str, object]) -> Vin | None:
     return None if raw is None else Vin(raw)
 
 
+VEHICLE_FIELDS = ("marca", "modelo", "anio", "kilometraje", "placa", "vin")
+
+
+def _vehicle_fields(args: Mapping[str, object]) -> frozenset[str] | None:
+    raw = args.get("campos")
+    if raw is None or raw == "" or raw == []:
+        return None
+    # A comma-separated string ("placa, vin"); a list is accepted too.
+    items = raw.split(",") if isinstance(raw, str) else raw
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        raise ToolArgumentError("'campos' debe ser una lista de textos")
+    fields = frozenset(i.strip().lower() for i in items if i.strip())
+    unknown = fields - set(VEHICLE_FIELDS)
+    if unknown:
+        raise ToolArgumentError(f"'campos' solo acepta: {', '.join(VEHICLE_FIELDS)}")
+    return fields or None
+
+
 def _interval(args: Mapping[str, object]) -> MaintenanceInterval:
     km = optional_integer(args, "cada_km")
     months = optional_integer(args, "cada_meses")
@@ -220,10 +240,21 @@ TOOLS: tuple[ToolDefinition, ...] = (
     ToolDefinition(
         _spec(
             "consultar_vehiculo",
-            "Datos de un vehículo: marca, modelo, año, kilometraje, placa y VIN.",
-            _schema({"alias": _ALIAS}, ("alias",)),
+            "Datos de un vehículo: marca, modelo, año, kilometraje, placa y VIN. Pide en "
+            "'campos' solo lo que el usuario preguntó.",
+            _schema(
+                {
+                    "alias": _ALIAS,
+                    "campos": {
+                        "type": "string",
+                        "description": "Solo los datos que pidió el usuario, separados por coma: "
+                        f'{", ".join(VEHICLE_FIELDS)}. Ej. "placa". Omítelo si pide todos.',
+                    },
+                },
+                ("alias",),
+            ),
         ),
-        lambda a: GetVehicle(text(a, "alias", max_len=30)),
+        lambda a: GetVehicle(text(a, "alias", max_len=30), _vehicle_fields(a)),
     ),
     ToolDefinition(
         _spec(
