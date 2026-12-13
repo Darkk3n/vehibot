@@ -11,8 +11,7 @@ let oidc_statements = %iam_roles.Properties.AssumeRolePolicyDocument.Statement[ 
 rule github_trust_scoped when %oidc_statements !empty {
     %oidc_statements.Condition.StringEquals {
         'token.actions.githubusercontent.com:aud' == 'sts.amazonaws.com'
-        'token.actions.githubusercontent.com:sub' exists
-        <<GitHub roles pin aud and an exact sub; no wildcards>>
+        'token.actions.githubusercontent.com:sub' exists <<GitHub roles pin aud and an exact sub; no wildcards>>
     }
     %oidc_statements.Condition.StringLike empty
 }

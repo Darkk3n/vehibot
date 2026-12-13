@@ -9,29 +9,25 @@ let iam_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
 
 # -------------------------------------------------------- Boundary and names
 rule globals_set_boundary {
-    Globals.Function.PermissionsBoundary.'Fn::Sub' == /:policy\/vehibot-boundary$/
-    <<Globals.Function.PermissionsBoundary must be vehibot-boundary>>
+    Globals.Function.PermissionsBoundary.'Fn::Sub' == /:policy\/vehibot-boundary$/ <<Globals.Function.PermissionsBoundary must be vehibot-boundary>>
 }
 
 rule roles_carry_boundary when %iam_roles !empty {
-    %iam_roles.Properties.PermissionsBoundary.'Fn::Sub' == /:policy\/vehibot-boundary$/
-    <<Every role sets PermissionsBoundary to vehibot-boundary (the exec role refuses others)>>
+    %iam_roles.Properties.PermissionsBoundary.'Fn::Sub' == /:policy\/vehibot-boundary$/ <<Every role sets PermissionsBoundary to vehibot-boundary (the exec role refuses others)>>
 }
 
 rule roles_named_by_env when %iam_roles !empty {
-    %iam_roles.Properties.RoleName.'Fn::Sub' == /^vehibot-\$\{Env\}-/
-    <<Roles are named vehibot-${Env}-* (the exec role can only create those)>>
+    %iam_roles.Properties.RoleName.'Fn::Sub' == /^vehibot-\$\{Env\}-/ <<Roles are named vehibot-${Env}-* (the exec role can only create those)>>
 }
 
 # ------------------------------------------------------------------ Bedrock
 # CLAUDE.md: no "Resource": "*" for Bedrock; list exact ARNs.
 rule bedrock_resources_exact when %iam_roles !empty {
     %iam_roles.Properties.Policies[*].PolicyDocument.Statement[ Action == /^bedrock:/ or Action[*] == /^bedrock:/ ] {
-        Resource != '*'
+        Resource != '*' <<Bedrock statements must list exact inference-profile and model ARNs>>
         when Resource is_list {
             Resource[*] != '*'
         }
-        <<Bedrock statements must list exact inference-profile and model ARNs>>
     }
 }
 
@@ -42,8 +38,7 @@ let keys = Resources.*[ Type == 'AWS::KMS::Key' ]
 rule tables_retained when %tables !empty {
     %tables {
         DeletionPolicy == 'Retain'
-        UpdateReplacePolicy == 'Retain'
-        <<The table is retained on delete and on replacement>>
+        UpdateReplacePolicy == 'Retain' <<The table is retained on delete and on replacement>>
     }
     %tables.Properties.BillingMode == 'PAY_PER_REQUEST'
 }
@@ -52,8 +47,7 @@ rule keys_retained_and_rotated when %keys !empty {
     %keys {
         DeletionPolicy == 'Retain'
         UpdateReplacePolicy == 'Retain'
-        Properties.EnableKeyRotation == true
-        <<The field key is retained and rotated>>
+        Properties.EnableKeyRotation == true <<The field key is retained and rotated>>
     }
 }
 
@@ -61,8 +55,7 @@ rule keys_retained_and_rotated when %keys !empty {
 let log_groups = Resources.*[ Type == 'AWS::Logs::LogGroup' ]
 
 rule log_retention_seven_days when %log_groups !empty {
-    %log_groups.Properties.RetentionInDays == 7
-    <<Log retention is 7 days>>
+    %log_groups.Properties.RetentionInDays == 7 <<Log retention is 7 days>>
 }
 
 let http_apis = Resources.*[ Type == 'AWS::Serverless::HttpApi' ]
@@ -70,8 +63,7 @@ let http_apis = Resources.*[ Type == 'AWS::Serverless::HttpApi' ]
 rule http_api_throttled when %http_apis !empty {
     %http_apis.Properties.DefaultRouteSettings {
         ThrottlingBurstLimit exists
-        ThrottlingRateLimit exists
-        <<Keep route throttling on the HTTP API>>
+        ThrottlingRateLimit exists <<Keep route throttling on the HTTP API>>
     }
 }
 
@@ -86,8 +78,7 @@ rule resources_tagged when %tagged !empty {
         Tags[ Key == 'Project' ].Value == 'vehibot'
         Tags[ Key == 'Env' ] !empty
         Tags[ Key == 'Owner' ] !empty
-        Tags[ Key == 'ManagedBy' ].Value == 'sam'
-        <<Tag Project=vehibot, Env, Owner and ManagedBy=sam>>
+        Tags[ Key == 'ManagedBy' ].Value == 'sam' <<Tag Project=vehibot, Env, Owner and ManagedBy=sam>>
     }
 }
 
