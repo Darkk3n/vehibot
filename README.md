@@ -86,8 +86,8 @@ tests/{unit,integration}/
 
 | Stage | Scope | Done when | Status |
 |---|---|---|---|
-| 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` live in dev · ⏳ Gerardo's deploy, SSM bot parameters |
-| 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | 🚧 domain, maintenance rules, ports and data model in review (Francisco) · ⏳ tool schemas, system prompt (Gerardo) |
+| 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` live in dev, both deploys, Telegram bots and SSM parameters |
+| 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | 🚧 domain, maintenance rules, ports and data model in review (Francisco) · 🚧 tool schemas, system prompt, engine loop and Bedrock client (Gerardo) |
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | ⏳ |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | ⏳ |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |

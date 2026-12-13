@@ -227,3 +227,8 @@ CLAUDE.local.md
 .aws-sam/
 .DS_Store
 .vs/
+
+# Node / web (any folder)
+node_modules/
+*.tsbuildinfo
+.env.local
