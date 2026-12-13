@@ -1,0 +1,1979 @@
+[
+  {
+    "name": "compliant workload",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "globals_set_boundary": "PASS",
+        "roles_carry_boundary": "PASS",
+        "roles_named_by_env": "PASS",
+        "bedrock_resources_exact": "PASS",
+        "tables_retained": "PASS",
+        "keys_retained_and_rotated": "SKIP",
+        "log_retention_seven_days": "PASS",
+        "http_api_throttled": "PASS",
+        "resources_tagged": "PASS",
+        "function_tags_in_globals": "PASS"
+      }
+    }
+  },
+  {
+    "name": "globals without the boundary",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:aws:iam::1:policy/other"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "globals_set_boundary": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "role without the boundary",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "roles_carry_boundary": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "role named outside vehibot-${Env}-*",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "other-${Env}-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "roles_named_by_env": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "bedrock Resource '*' (string)",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": "*"
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "bedrock_resources_exact": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "bedrock Resource ['*'] (list)",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        "*"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "bedrock_resources_exact": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "table not retained",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Delete",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "tables_retained": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "field key retained and rotated",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        },
+        "FieldKey": {
+          "Type": "AWS::KMS::Key",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "EnableKeyRotation": true,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "keys_retained_and_rotated": "PASS"
+      }
+    }
+  },
+  {
+    "name": "field key without rotation",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        },
+        "FieldKey": {
+          "Type": "AWS::KMS::Key",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "EnableKeyRotation": false,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "keys_retained_and_rotated": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "log group kept 30 days",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 30,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "log_retention_seven_days": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "HTTP API without a rate limit",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "http_api_throttled": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "table without an Owner tag",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "sam"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "resources_tagged": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "function tags with the wrong ManagedBy",
+    "input": {
+      "Globals": {
+        "Function": {
+          "PermissionsBoundary": {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+          },
+          "Tags": {
+            "Project": "vehibot",
+            "Env": {
+              "Ref": "Env"
+            },
+            "Owner": "team",
+            "ManagedBy": "console"
+          }
+        }
+      },
+      "Resources": {
+        "MotorRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": {
+              "Fn::Sub": "vehibot-${Env}-motor-role"
+            },
+            "PermissionsBoundary": {
+              "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary"
+            },
+            "Policies": [
+              {
+                "PolicyName": "motor",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": "bedrock:InvokeModel",
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "bedrock:InvokeModel"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "Table": {
+          "Type": "AWS::DynamoDB::Table",
+          "DeletionPolicy": "Retain",
+          "UpdateReplacePolicy": "Retain",
+          "Properties": {
+            "BillingMode": "PAY_PER_REQUEST",
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "LogGroup": {
+          "Type": "AWS::Logs::LogGroup",
+          "Properties": {
+            "RetentionInDays": 7,
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "Env",
+                "Value": {
+                  "Ref": "Env"
+                }
+              },
+              {
+                "Key": "Owner",
+                "Value": "team"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "sam"
+              }
+            ]
+          }
+        },
+        "HttpApi": {
+          "Type": "AWS::Serverless::HttpApi",
+          "Properties": {
+            "DefaultRouteSettings": {
+              "ThrottlingBurstLimit": 20,
+              "ThrottlingRateLimit": 10
+            }
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "function_tags_in_globals": "FAIL"
+      }
+    }
+  }
+]

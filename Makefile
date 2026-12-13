@@ -26,6 +26,9 @@ lint:  ## Same checks as CI
 guard:  ## cfn-guard project rules (needs cfn-guard, see docs/prerequisites.md)
 	cfn-guard validate --show-summary fail --rules infra/guard/common.guard --rules infra/guard/workload.guard --data template.yaml
 	cfn-guard validate --show-summary fail --rules infra/guard/common.guard --rules infra/guard/bootstrap.guard --data infra/bootstrap.yaml
+	cfn-guard test --rules-file infra/guard/common.guard --test-data infra/guard/tests/common_tests.json
+	cfn-guard test --rules-file infra/guard/workload.guard --test-data infra/guard/tests/workload_tests.json
+	cfn-guard test --rules-file infra/guard/bootstrap.guard --test-data infra/guard/tests/bootstrap_tests.json
 
 policies:  ## IAM Access Analyzer ValidatePolicy on both templates (needs aws login)
 	@mkdir -p .aws-sam

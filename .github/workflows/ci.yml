@@ -87,6 +87,14 @@ jobs:
             --rules infra/guard/common.guard --rules infra/guard/bootstrap.guard \
             --data infra/bootstrap.yaml
 
+      # Every rule must fire on a deliberately broken template (infra/guard/tests), so a
+      # rule that parses but never matches can't pass unnoticed.
+      - name: cfn-guard rule tests
+        run: |
+          cfn-guard test --rules-file infra/guard/common.guard --test-data infra/guard/tests/common_tests.json
+          cfn-guard test --rules-file infra/guard/workload.guard --test-data infra/guard/tests/workload_tests.json
+          cfn-guard test --rules-file infra/guard/bootstrap.guard --test-data infra/guard/tests/bootstrap_tests.json
+
       # IAM Access Analyzer policy checks. Needs the vehibot-gha-ci role, which trusts
       # pull_request tokens only, and fork PRs get no OIDC token. On push/deploy runs the
       # deploy workflows repeat this check with their own role before any change set.

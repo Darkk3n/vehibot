@@ -1,0 +1,750 @@
+[
+  {
+    "name": "compliant bootstrap",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "github_trust_scoped": "PASS",
+        "github_sessions_short": "PASS",
+        "exec_role_protects_boundary": "PASS",
+        "trail_hardened": "PASS",
+        "bootstrap_tagged": "PASS"
+      }
+    }
+  },
+  {
+    "name": "GitHub trust without sub",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "github_trust_scoped": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "GitHub trust with a StringLike wildcard",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    },
+                    "StringLike": {
+                      "token.actions.githubusercontent.com:sub": "repo:*"
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "github_trust_scoped": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "GitHub role with 2 h sessions",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 7200,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "github_sessions_short": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "exec role boundary statement turned into Allow",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Allow",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "exec_role_protects_boundary": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "exec role without the boundary deny",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "Other",
+                      "Effect": "Allow",
+                      "Action": "s3:GetObject",
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "exec_role_protects_boundary": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "trail without log file validation",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": false,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "trail_hardened": "FAIL"
+      }
+    }
+  },
+  {
+    "name": "role without tags",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicy",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "bootstrap_tagged": "FAIL"
+      }
+    }
+  }
+]
