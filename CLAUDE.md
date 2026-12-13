@@ -19,7 +19,9 @@ Out: full frontend or mobile app, images/voice, REPUVE/insurer/workshop integrat
 - Web: React (Vite), a single chat view.
 
 ## Commands
-`make test` · `make lint` · `make build` · `make deploy` · `make web` · `sam build` · `sam deploy --config-env dev`
+`make install` (uv, Python 3.12) · `make test` · `make lint` (same checks as CI) · `make format` · `make build` · `make deploy` (dev only) · `make web` · `sam build`
+Dependencies are managed with uv: `uv add <pkg>` / `uv add --dev <pkg>`, and commit `uv.lock`.
+`tests/unit/test_architecture.py` enforces the layer rules below; never weaken it to make a change pass.
 Local access uses `aws login --profile vehibot` (temporary credentials; AWS "projects" experience, no Identity Center). Always pass `--profile vehibot`.
 
 ## Layout
@@ -64,6 +66,19 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
 - No `"Resource": "*"` for Bedrock; list exact ARNs (inference profile and base models if cross-region).
 - KMS key admins may rotate or schedule deletion; only motor and webchat roles encrypt/decrypt.
 - Tag everything: `Project=vehibot`, `Env`, `Owner`, `ManagedBy=sam`.
+
+## AWS environment and template contract
+- The AWS account is a `vehibot` project in AWS's "projects" experience. AWS manages the organization and its SCPs, which can't be edited. Regional resources work only in `us-east-2`. No Lambda@Edge, StackSets or cross-Region features. Identity Center is not available: people are project team members with AWS-managed access, and log in with `aws login --profile vehibot --region us-east-2`.
+- `vehibot-bootstrap` (from `infra/bootstrap.yaml`) is deployed, with termination protection. It provides the GitHub OIDC provider, `vehibot-gha-{dev,prod,ci}`, `vehibot-cfn-exec-role`, `vehibot-boundary`, the `vehibot-artifacts-<account>` bucket, `vehibot-trail` and the budget. GitHub has `AWS_DEV_ROLE_ARN` and `AWS_CI_ROLE_ARN` as repo variables, and `AWS_PROD_ROLE_ARN` on the `production` environment. To change it, open a PR, then redeploy it by hand.
+- Never put the account id in the repo; resolve it at run time (`aws sts get-caller-identity`).
+- `template.yaml` must fit what `vehibot-cfn-exec-role` and `vehibot-boundary` allow, or the deploy fails:
+  - Stacks are `vehibot-dev` and `vehibot-prod`. Deploy with `--role-arn vehibot-cfn-exec-role` and `--s3-bucket vehibot-artifacts-<account>` (`make deploy` does this).
+  - Every IAM role is named `vehibot-${Env}-*` and has `PermissionsBoundary` set to `arn:aws:iam::${AWS::AccountId}:policy/vehibot-boundary`. Use `Globals.Function.PermissionsBoundary` and set it on explicit roles too.
+  - The prod canary needs an explicit `DeploymentPreference.Role` (`vehibot-prod-codedeploy-role`, with the boundary); SAM's automatic role is rejected.
+  - Names: functions `vehibot-${Env}-*`, queues `vehibot-${Env}-*`, table `vehibot-${Env}`, web bucket `vehibot-${Env}-*`, parameters `/vehibot/${Env}/*`, log groups `/aws/lambda/vehibot-*`.
+  - Every KMS call uses encryption context `app=vehibot` (the boundary denies anything else).
+  - The field key's key policy grants encrypt/decrypt only to the motor and webchat roles, so human logins can't decrypt.
+  - Bedrock: call `us.` inference profiles from us-east-2. Role policies list the exact profile and model ARNs.
 
 ## Environments and deployment
 - `Env` = `dev` | `prod` in all names, SSM paths (`/vehibot/${Env}/...`) and tags. `samconfig.toml` has `[dev]` and `[prod]`, no secrets.
