@@ -8,6 +8,7 @@ an apology instead of a retry, and the user can ask again.
 
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -16,8 +17,23 @@ from vehibot.application.ports.conversation import ChatChannel
 from vehibot.application.ports.repositories import OwnerRepository
 from vehibot.application.ports.system import AppLogger
 from vehibot.application.use_cases.converse import ConverseRequest, ConverseResult
+from vehibot.domain.value_objects.ids import UserId
 
 ERROR_REPLY = "Perdón, tuve un problema para responderte. Intenta de nuevo en un momento."
+WEB_COMMAND = "/web"
+WEB_CODE_REPLY = (
+    "Tu código para entrar al chat web es {code}. Vence en 10 minutos y sirve una sola vez. "
+    "No lo compartas con nadie."
+)
+WEB_NOT_REGISTERED = "Primero regístrate conmigo aquí: dime tu nombre y empezamos."
+
+IssueCode = Callable[[UserId, RequestContext], str]
+
+
+def is_web_command(text: str) -> bool:
+    """`/web`, also as `/web@BotName` (how Telegram sends commands picked from the menu)."""
+    words = text.strip().split()
+    return bool(words) and words[0].split("@")[0].lower() == WEB_COMMAND
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +61,9 @@ class HandleTelegramMessage:
         engine: Engine,
         channel: ChatChannel,
         logger: AppLogger,
+        issue_web_code: IssueCode,
     ) -> None:
+        self._issue_web_code = issue_web_code
         self._owners = owners
         self._once = once
         self._engine = engine
@@ -70,6 +88,24 @@ class HandleTelegramMessage:
             owner = self._owners.find_by_telegram_id(message.sender_id)
             user_id = owner.user_id if owner else None
             ctx = replace(ctx, actor=user_id)
+            if is_web_command(message.text):
+                # Answered in code, not by the model: the code never enters a prompt or the
+                # stored conversation.
+                reply = (
+                    WEB_CODE_REPLY.format(code=self._issue_web_code(owner.user_id, ctx))
+                    if owner
+                    else WEB_NOT_REGISTERED
+                )
+                self._channel.send_text(message.chat_id, reply)
+                self._logger.info(
+                    "web code issued" if owner else "web code refused: not registered",
+                    action="web_code",
+                    userId=str(user_id) if user_id else None,
+                    source=ctx.source.value,
+                    requestId=ctx.request_id,
+                    updateId=ctx.update_id,
+                )
+                return
             result = self._engine(
                 ConverseRequest(
                     conversation_id=f"telegram#{message.chat_id}",

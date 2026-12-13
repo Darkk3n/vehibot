@@ -1,7 +1,7 @@
 /**
- * Calls to the VehiBot HTTP API. The contract below is a proposal until the backend exists:
+ * Calls to the VehiBot HTTP API (src/vehibot/interfaces/web_chat.py):
  *   POST /chat/session { code }        -> { token }      one-time code from the Telegram bot (/web)
- *   POST /chat { message } + Bearer    -> { reply }
+ *   POST /chat { message } + Bearer    -> { reply }      401: unknown or expired session
  * Without VITE_API_URL the page runs in demo mode with canned answers.
  */
 const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");

@@ -8,8 +8,8 @@ Subcommands (all exit non-zero when the gate fails):
            or removal of a protected resource (the table and the field key by default).
   drift    Run drift detection on the stack and fail if anything drifted.
   execute  Execute a reviewed change set and wait for the stack to settle.
-  smoke    After a deploy: GET /health returns 200 with `status`, and the motor and
-           webhook functions exist with the expected environment variable names.
+  smoke    After a deploy: GET /health returns 200 with `status`, and the motor,
+           webhook and webchat functions exist with the expected environment variable names.
 
 Output never prints ARNs or the account id (the repo and its Actions logs are public):
 change sets are referred to by name, functions by name, env vars by key only.
@@ -33,8 +33,9 @@ PROTECTED_DEFAULT = ("Table", "FieldKey")
 # Env var names every function gets from Globals, plus each function's own.
 _GLOBAL_VARS = {"ENV", "POWERTOOLS_SERVICE_NAME", "LOG_LEVEL"}
 EXPECTED_ENV_VARS: dict[str, set[str]] = {
-    "motor": _GLOBAL_VARS | {"TABLE_NAME", "BOT_TOKEN_PARAM", "MODEL_ID"},
+    "motor": _GLOBAL_VARS | {"TABLE_NAME", "BOT_TOKEN_PARAM", "MODEL_ID", "FIELD_KEY_ARN"},
     "webhook": _GLOBAL_VARS | {"TABLE_NAME", "QUEUE_URL", "WEBHOOK_SECRET_PARAM"},
+    "webchat": _GLOBAL_VARS | {"TABLE_NAME", "MODEL_ID", "FIELD_KEY_ARN"},
 }
 EXPECTED_LOG_LEVEL = {"dev": "DEBUG", "prod": "INFO"}
 
