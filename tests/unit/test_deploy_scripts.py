@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -315,8 +316,11 @@ class FakeLambda:
         return config
 
 
-def _healthy(_: str) -> tuple[int, dict[str, Any]]:
-    return 200, {"status": "ok"}
+def _healthy_for(env: str) -> Callable[[str], tuple[int, dict[str, Any]]]:
+    return lambda _: (200, {"status": "ok", "env": env})
+
+
+_healthy = _healthy_for("dev")
 
 
 def _all_functions(env: str) -> dict[str, Any]:
@@ -334,6 +338,25 @@ def test_smoke_fails_on_unhealthy_health() -> None:
     assert rc == 1
 
 
+def test_smoke_fails_when_health_reports_another_env(capsys: pytest.CaptureFixture[str]) -> None:
+    lam = FakeLambda(_all_functions("prod"))
+    rc = gate.cmd_smoke(
+        SmokeCfn(),
+        lam,
+        _args(env="prod", stack="vehibot-prod"),
+        get_json=_healthy_for("dev"),
+        sleep=_no_sleep,
+    )
+    assert rc == 1
+    assert "/health reports env `dev`, expected `prod`" in capsys.readouterr().out
+
+
+def test_check_health_flags_missing_env() -> None:
+    assert gate.check_health(200, {"status": "ok"}, "dev") == [
+        "/health reports env `None`, expected `dev`"
+    ]
+
+
 def test_smoke_fails_on_missing_function_or_env_var(capsys: pytest.CaptureFixture[str]) -> None:
     configs = _all_functions("prod")
     del configs["vehibot-prod-webhook"]
@@ -342,11 +365,12 @@ def test_smoke_fails_on_missing_function_or_env_var(capsys: pytest.CaptureFixtur
         SmokeCfn(),
         FakeLambda(configs),
         _args(env="prod", stack="vehibot-prod"),
-        get_json=_healthy,
+        get_json=_healthy_for("prod"),
         sleep=_no_sleep,
     )
     out = capsys.readouterr().out
     assert rc == 1
+    assert "/health" not in out
     assert "vehibot-prod-webhook does not exist" in out
     assert "vehibot-prod-motor is missing env var MODEL_ID" in out
 
