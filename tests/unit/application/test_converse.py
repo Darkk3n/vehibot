@@ -120,7 +120,7 @@ def test_registration_mid_conversation_unlocks_tools() -> None:
     assert result.owner_id == NEW_OWNER
     assert llm.calls[0][2] == ["registrar_usuario"]
     assert set(llm.calls[1][2]) == {"registrar_usuario", "listar_vehiculos"}
-    assert "se llama Ana" in llm.calls[1][0]
+    assert "name is Ana" in llm.calls[1][0]
 
 
 def test_runaway_tool_loop_falls_back() -> None:
@@ -129,8 +129,8 @@ def test_runaway_tool_loop_falls_back() -> None:
     result = engine(ask("hola"), CTX)
     assert result.text == FALLBACK_REPLY
     assert len(llm.calls) == 5  # MAX_TOOL_ROUNDS + the final attempt
-    assert "Ya no puedes usar más herramientas" in llm.calls[-1][0]
-    assert "Ya no puedes" not in llm.calls[-2][0]
+    assert "can't use more tools" in llm.calls[-1][0]
+    assert "can't use more tools" not in llm.calls[-2][0]
 
 
 def test_last_round_reports_what_was_done() -> None:
