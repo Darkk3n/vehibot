@@ -177,3 +177,15 @@ def test_clean_reply_removes_reasoning_and_wrappers() -> None:
     assert clean_reply("<thinking>sin cerrar") == ""
     msg = ChatMessage("assistant", (TextPart("a"), ToolUse("1", "x"), TextPart("b")))
     assert msg.text == "ab" and len(msg.tool_uses) == 1
+
+
+def test_context_save_conflict_still_returns_the_reply() -> None:
+    from vehibot.application.errors import VersionConflictError
+
+    class ConflictStore(FakeStore):
+        def append(self, conversation_id: str, turns: object, ctx: object) -> None:  # type: ignore[override]
+            raise VersionConflictError("changed")
+
+    engine, _, _, logger = build(FakeLlm([text_reply("Listo.")]), ConflictStore())
+    assert engine(ask("hola"), CTX).text == "Listo."
+    assert any(r[0] == "WARNING" and r[1] == "context not saved" for r in logger.records)

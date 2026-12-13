@@ -56,12 +56,21 @@ gh variable set AWS_PROD_ROLE_ARN --env production --body "arn:aws:iam::<account
 aws ssm put-parameter --name /vehibot/<env>/telegram/token --type SecureString --value "<token>"
 aws ssm put-parameter --name /vehibot/<env>/telegram/webhook-secret --type SecureString --value "<secret>"
 ```
+- After the first deploy of each environment, point the bot at the webhook. The secret is read from SSM, so it never lands in shell history:
+```bash
+URL=$(aws cloudformation describe-stacks --stack-name vehibot-<env> --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='WebhookUrl'].OutputValue" --output text)
+TOKEN=$(aws ssm get-parameter --name /vehibot/<env>/telegram/token --with-decryption --profile vehibot --region us-east-2 --query Parameter.Value --output text)
+SECRET=$(aws ssm get-parameter --name /vehibot/<env>/telegram/webhook-secret --with-decryption --profile vehibot --region us-east-2 --query Parameter.Value --output text)
+curl -s "https://api.telegram.org/bot$TOKEN/setWebhook" --data-urlencode "url=$URL" --data-urlencode "secret_token=$SECRET" --data-urlencode 'allowed_updates=["message"]'
+curl -s "https://api.telegram.org/bot$TOKEN/getWebhookInfo"  # url matches, no last_error_message
+unset TOKEN SECRET
+```
 - Enable secret scanning and push protection (Settings → Code security).
 
 ## Guardrails from day 1
 - [ ] AWS Budget of USD 5 with alerts at 50% and 100%
 - [ ] Lambdas on arm64, no VPC
-- [ ] Reserved concurrency on the engine: 2 in dev, 5 in prod
+- [x] Engine concurrency capped at 2 in dev, 5 in prod (SQS `MaximumConcurrency`: the account limit of 10 leaves nothing to reserve)
 - [ ] 7-day log retention in the SAM template
 - [ ] Data key cache
 - [ ] The table is retained on stack delete in every env (fixed name `vehibot-<env>`): after `sam delete` on dev, run `aws dynamodb delete-table --table-name vehibot-dev --profile vehibot --region us-east-2` before redeploying
