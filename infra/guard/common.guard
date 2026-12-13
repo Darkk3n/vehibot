@@ -1,0 +1,82 @@
+#
+# cfn-guard rules for every VehiBot template (template.yaml and infra/bootstrap.yaml).
+# Encodes CLAUDE.md rules that a schema linter can't see. Run with:
+#   cfn-guard validate --rules infra/guard/common.guard --data template.yaml
+#
+
+# ---------------------------------------------------------------- No hourly bills
+# CLAUDE.md "Never": no NAT Gateway, EC2 or RDS (or anything else billed by the hour).
+let hourly_billed = Resources.*[
+    Type == /^AWS::(EC2::(NatGateway|Instance)|RDS::|ElastiCache::|EKS::|OpenSearchService::|Redshift::)/
+]
+
+rule no_hourly_billed_resources {
+    %hourly_billed empty
+    <<CLAUDE.md: never create resources billed by the hour (NAT Gateway, EC2, RDS)>>
+}
+
+# ------------------------------------------------------------------ IAM statements
+let iam_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let managed_policies = Resources.*[ Type == 'AWS::IAM::ManagedPolicy' ]
+
+rule no_allow_all_actions_in_roles when %iam_roles !empty {
+    %iam_roles.Properties.Policies[*].PolicyDocument.Statement[ Effect == 'Allow' ] {
+        Action != '*'
+        when Action is_list {
+            Action[*] != '*'
+        }
+        <<An Allow statement must not grant Action "*">>
+    }
+}
+
+rule no_allow_all_actions_in_managed_policies when %managed_policies !empty {
+    %managed_policies.Properties.PolicyDocument.Statement[ Effect == 'Allow' ] {
+        Action != '*'
+        when Action is_list {
+            Action[*] != '*'
+        }
+        <<An Allow statement must not grant Action "*">>
+    }
+}
+
+# Trust policies: a service principal must be pinned to this account (confused deputy).
+rule service_trust_pinned_to_account when %iam_roles !empty {
+    %iam_roles.Properties.AssumeRolePolicyDocument.Statement[ Principal.Service exists ] {
+        Condition.StringEquals.'aws:SourceAccount' exists
+        <<Service trust needs Condition StringEquals aws:SourceAccount>>
+    }
+}
+
+# ---------------------------------------------------------------------- S3
+let buckets = Resources.*[ Type == 'AWS::S3::Bucket' ]
+
+rule buckets_block_public_access when %buckets !empty {
+    %buckets.Properties.PublicAccessBlockConfiguration {
+        BlockPublicAcls == true
+        BlockPublicPolicy == true
+        IgnorePublicAcls == true
+        RestrictPublicBuckets == true
+        <<All four public access block settings must be true>>
+    }
+}
+
+rule buckets_encrypted when %buckets !empty {
+    %buckets.Properties.BucketEncryption.ServerSideEncryptionConfiguration[*].ServerSideEncryptionByDefault.SSEAlgorithm exists
+    <<S3 buckets need default encryption>>
+}
+
+rule buckets_owner_enforced when %buckets !empty {
+    %buckets.Properties.OwnershipControls.Rules[*].ObjectOwnership == 'BucketOwnerEnforced'
+    <<S3 buckets disable ACLs (BucketOwnerEnforced)>>
+}
+
+# ---------------------------------------------------------------------- SQS
+let queues = Resources.*[ Type == 'AWS::SQS::Queue' ]
+
+rule queues_encrypted when %queues !empty {
+    %queues.Properties {
+        SqsManagedSseEnabled == true or
+        KmsMasterKeyId exists
+        <<SQS queues must be encrypted at rest>>
+    }
+}

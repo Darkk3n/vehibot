@@ -2,11 +2,20 @@ name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # Pushes to main run these checks through deploy-dev.yml, which calls this workflow
+  # first; deploy-prod.yml does the same. No deploy starts unless every check below
+  # passed on the exact commit being deployed.
+  workflow_call:
 
 permissions:
   contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-east-2
+  # Pinned cfn-guard release; the digest is the one GitHub publishes for the asset.
+  CFN_GUARD_VERSION: "3.4.0"
+  CFN_GUARD_SHA256: 2abb404dfc4cd2d58fedbcc85231daaf85f33ab7d255ce329776e8a3080cf1c9
 
 jobs:
   # The job id `ci` is the required status check on main; don't rename it.
@@ -28,7 +37,9 @@ jobs:
           uv run ruff format --check .
 
       - name: Types
-        run: uv run mypy
+        run: |
+          uv run mypy
+          uv run mypy scripts
 
       - name: Tests
         run: uv run pytest -m "not integration"
@@ -52,5 +63,56 @@ jobs:
           uv export --no-dev --no-emit-project --no-hashes --no-header --format requirements-txt -o src/requirements.txt
           git diff --exit-code -- src/requirements.txt
 
-      # Still to add in Stage 2: cfn-guard, and IAM Access Analyzer through the
-      # AWS_CI_ROLE_ARN role (needs id-token: write).
+      - name: Install cfn-guard
+        run: |
+          asset="cfn-guard-v3-x86_64-ubuntu-latest.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/${CFN_GUARD_VERSION}/${asset}"
+          echo "${CFN_GUARD_SHA256}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/cfn-guard"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/cfn-guard"
+          bin="$(find "$RUNNER_TEMP/cfn-guard" -type f -name cfn-guard | head -1)"
+          chmod +x "$bin"
+          dirname "$bin" >> "$GITHUB_PATH"
+
+      # Project rules (infra/guard/*.guard) for what a schema linter can't see:
+      # boundary on every role, naming, tags, retained table/key, no Bedrock "*", etc.
+      - name: cfn-guard
+        run: |
+          cfn-guard --version
+          cfn-guard validate --show-summary fail \
+            --rules infra/guard/common.guard --rules infra/guard/workload.guard \
+            --data template.yaml
+          cfn-guard validate --show-summary fail \
+            --rules infra/guard/common.guard --rules infra/guard/bootstrap.guard \
+            --data infra/bootstrap.yaml
+
+      # IAM Access Analyzer policy checks. Needs the vehibot-gha-ci role, which trusts
+      # pull_request tokens only, and fork PRs get no OIDC token. On push/deploy runs the
+      # deploy workflows repeat this check with their own role before any change set.
+      - name: AWS credentials (CI role)
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+
+      - name: IAM policy validation
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          for env in dev prod; do
+            uv run cfn-policy-validator parse --template-path template.yaml --region "$AWS_REGION" \
+              --parameters "Env=$env" "ModelId=us.amazon.nova-2-lite-v1:0" > "$RUNNER_TEMP/policies-$env.json"
+            uv run python scripts/validate_policies.py "$RUNNER_TEMP/policies-$env.json" \
+              --region "$AWS_REGION" --blocking ERROR,SECURITY_WARNING
+          done
+          uv run cfn-policy-validator parse --template-path infra/bootstrap.yaml --region "$AWS_REGION" \
+            --parameters GitHubOwner=Darkk3n RepoName=vehibot > "$RUNNER_TEMP/policies-bootstrap.json"
+          uv run python scripts/validate_policies.py "$RUNNER_TEMP/policies-bootstrap.json" \
+            --region "$AWS_REGION" --blocking ERROR,SECURITY_WARNING \
+            --oidc-provider GitHubOidcProvider=token.actions.githubusercontent.com

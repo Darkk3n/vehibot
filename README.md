@@ -84,6 +84,26 @@ Web chat: `cd web && npm install`, then `make web`. Without `VITE_API_URL` (see 
 
 `make deploy` only targets dev. Prod is deployed from GitHub Actions with approval from the other team member.
 
+## Deployment
+
+Every check runs and passes before an environment changes. Both deploy workflows first call `ci.yml` on the commit being deployed, then:
+
+| Gate | Where | Catches |
+|---|---|---|
+| ruff, mypy, pytest, cfn-lint, `sam validate --lint` | `ci.yml` | Code, type and template schema errors |
+| cfn-guard (`infra/guard/*.guard`) | `ci.yml` | Project rules a linter can't see: boundary and `vehibot-${Env}-*` names on every role, tags, retained table and key, 7-day logs, HTTP API throttling, no Bedrock `Resource: "*"`, encrypted queues/buckets, no hourly-billed resources |
+| IAM Access Analyzer `ValidatePolicy` (`scripts/validate_policies.py`) | PRs (`vehibot-gha-ci`) and each deploy (deploy role) | Invalid actions, condition keys and ARNs; security warnings (blocking: `ERROR`, `SECURITY_WARNING`) |
+| Drift detection | prod, before the change set and again before executing | Console changes to `vehibot-prod` |
+| CloudFormation pre-deployment validation | `sam deploy --no-execute-changeset` | Property syntax and resource name conflicts (fail); quota, S3 emptiness and Config recorder (warn). Read with `describe-events` |
+| Change-set report (`scripts/deploy_gate.py report`) | before executing | A replacement or removal of `Table` or `FieldKey`; shows validation results and changes in the job summary |
+| Smoke checks (`scripts/deploy_gate.py smoke`) | after executing | `GET /health` is 200 with `status`; motor and webhook exist with their env vars and the right `LOG_LEVEL` |
+
+- **dev** (`deploy-dev.yml`): on every push to `main`. Creates the change set, reports, executes, smoke-checks.
+- **prod** (`deploy-prod.yml`): manual dispatch from `main` or a `v*` tag, in the GitHub `production` environment. The `plan` job checks drift, creates the change set and writes the report to the job summary; the `deploy` job, approved by the other team member, re-checks drift and executes **that** change set, then smoke-checks. The prod role trusts only `production` tokens, so GitHub asks for approval on both jobs.
+- What no gate can catch before a real deploy: runtime IAM and KMS behaviour (a role missing a permission, the boundary or a key policy denying a call). That is why dev deploys first on every merge, and why prod runs a canary once the `live` alias is in the template.
+
+Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
+
 ## Progress
 
 | Stage | Scope | Done when | Status |
@@ -93,7 +113,7 @@ Web chat: `cd web && npm install`, then `make web`. Without `VITE_API_URL` (see 
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | 🚧 table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · 🚧 `POST /webhook` (secret check, dedupe, enqueue), engine worker on the queue, conversation store, Nova 2 Lite grant (Gerardo) |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | 🚧 use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · ⏳ encryption |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
-| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold (demo mode until `/chat` exists) |
+| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold (demo mode until `/chat` exists) · 🚧 deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks (canary still to add) |
 
 ## Security
 

@@ -1,0 +1,50 @@
+#
+# cfn-guard rules for infra/bootstrap.yaml, on top of common.guard.
+#   cfn-guard validate --rules infra/guard/bootstrap.guard --data infra/bootstrap.yaml
+#
+
+let iam_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+
+# GitHub OIDC roles: audience and an exact subject (repo + branch/environment/PR).
+let oidc_statements = %iam_roles.Properties.AssumeRolePolicyDocument.Statement[ Action == 'sts:AssumeRoleWithWebIdentity' ]
+
+rule github_trust_scoped when %oidc_statements !empty {
+    %oidc_statements.Condition.StringEquals {
+        'token.actions.githubusercontent.com:aud' == 'sts.amazonaws.com'
+        'token.actions.githubusercontent.com:sub' exists
+        <<GitHub roles pin aud and an exact sub; no wildcards>>
+    }
+    %oidc_statements.Condition.StringLike empty
+}
+
+rule github_sessions_short when %oidc_statements !empty {
+    %iam_roles[ Properties.RoleName == /^vehibot-gha-/ ].Properties.MaxSessionDuration <= 3600
+}
+
+# The exec role must keep its deny on removing or rewriting the boundary.
+let exec_role = %iam_roles[ Properties.RoleName == 'vehibot-cfn-exec-role' ]
+
+rule exec_role_protects_boundary when %exec_role !empty {
+    %exec_role.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ProtectBoundary' ] {
+        Effect == 'Deny'
+        Action[*] in ['iam:DeleteRolePermissionsBoundary', 'iam:CreatePolicyVersion', 'iam:DeletePolicy', 'iam:DeletePolicyVersion', 'iam:SetDefaultPolicyVersion']
+    }
+}
+
+# CloudTrail: integrity and coverage.
+let trails = Resources.*[ Type == 'AWS::CloudTrail::Trail' ]
+
+rule trail_hardened when %trails !empty {
+    %trails.Properties {
+        IsLogging == true
+        EnableLogFileValidation == true
+        IsMultiRegionTrail == true
+    }
+}
+
+rule bootstrap_tagged when %iam_roles !empty {
+    %iam_roles.Properties {
+        Tags[ Key == 'Project' ].Value == 'vehibot'
+        Tags[ Key == 'ManagedBy' ] !empty
+    }
+}

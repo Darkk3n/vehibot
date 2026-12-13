@@ -1,0 +1,156 @@
+name: deploy-prod
+
+# vehibot-prod, by hand or on a v* tag. Nothing changes in AWS until the `deploy` job
+# is approved in the GitHub `production` environment by the other team member.
+#
+#   checks  ci.yml on this commit
+#   plan    drift check (fails on drift) -> IAM Access Analyzer -> sam build ->
+#           change set only (pre-deployment validation runs here) -> validation
+#           results and changes in the job summary
+#   deploy  drift check again -> execute that exact change set -> smoke checks
+#
+# vehibot-gha-prod trusts `environment:production` tokens only, so `plan` runs in that
+# environment too and GitHub asks for approval twice: approve `plan` to build the change
+# set (read-only), read the summary, then approve `deploy`.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  STACK: vehibot-prod
+  APP_ENV: prod
+
+jobs:
+  checks:
+    # Prod ships from main or a release tag only.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/ci.yml
+
+  plan:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    outputs:
+      changes: ${{ steps.changeset.outputs.changes }}
+      change_set_name: ${{ steps.changeset.outputs.change_set_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PROD_ROLE_ARN }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+
+      - name: Resolve account (masked, never in the repo)
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          echo "::add-mask::$account"
+          echo "ACCOUNT=$account" >> "$GITHUB_ENV"
+
+      - name: Drift check
+        run: uv run python scripts/deploy_gate.py --region "$AWS_REGION" drift --stack "$STACK"
+
+      - name: IAM policy validation
+        run: |
+          uv run cfn-policy-validator parse --template-path template.yaml --region "$AWS_REGION" \
+            --parameters "Env=$APP_ENV" "ModelId=us.amazon.nova-2-lite-v1:0" > "$RUNNER_TEMP/policies.json"
+          uv run python scripts/validate_policies.py "$RUNNER_TEMP/policies.json" \
+            --region "$AWS_REGION" --blocking ERROR,SECURITY_WARNING
+
+      - name: sam build
+        run: sam build
+
+      - name: Create change set (no execute)
+        id: changeset
+        run: |
+          set +e
+          sam deploy --config-env "$APP_ENV" --region "$AWS_REGION" \
+            --no-execute-changeset --no-confirm-changeset --no-progressbar \
+            --s3-bucket "vehibot-artifacts-$ACCOUNT" \
+            --role-arn "arn:aws:iam::$ACCOUNT:role/vehibot-cfn-exec-role" 2>&1 | tee "$RUNNER_TEMP/sam-deploy.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if grep -q "No changes to deploy" "$RUNNER_TEMP/sam-deploy.log"; then
+            echo "changes=false" >> "$GITHUB_OUTPUT"
+            echo "No changes to deploy for $STACK." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          arn="$(grep -oE 'arn:aws:cloudformation:[^ ]+:changeSet/[^ ]+' "$RUNNER_TEMP/sam-deploy.log" | tail -1 || true)"
+          echo "CHANGE_SET=$arn" >> "$GITHUB_ENV"
+          # Job outputs that contain a masked value are dropped, so pass the name only
+          # (arn:...:changeSet/<name>/<uuid>); execute-change-set takes name + stack.
+          name="$(printf '%s' "$arn" | sed -E 's#.*:changeSet/([^/]+)/.*#\1#')"
+          echo "change_set_name=$name" >> "$GITHUB_OUTPUT"
+          echo "changes=true" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      - name: Validation results and change set
+        if: ${{ !cancelled() && steps.changeset.outcome != 'skipped' && steps.changeset.outputs.changes != 'false' }}
+        run: |
+          uv run python scripts/deploy_gate.py --region "$AWS_REGION" report \
+            --stack "$STACK" --change-set "${CHANGE_SET:-}" --protect Table,FieldKey \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.changes == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    # Covers the canary (Canary10Percent5Minutes) once template.yaml publishes `live`.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PROD_ROLE_ARN }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+
+      # Someone could have changed prod between plan and approval.
+      - name: Drift check
+        run: uv run python scripts/deploy_gate.py --region "$AWS_REGION" drift --stack "$STACK"
+
+      # Executes the reviewed change set itself, not a rebuild. CloudFormation refuses it
+      # if the stack changed since the change set was created.
+      - name: Execute change set
+        env:
+          CHANGE_SET_NAME: ${{ needs.plan.outputs.change_set_name }}
+        run: |
+          uv run python scripts/deploy_gate.py --region "$AWS_REGION" execute \
+            --stack "$STACK" --change-set "$CHANGE_SET_NAME" --timeout 3000
+
+      - name: Smoke checks
+        run: |
+          uv run python scripts/deploy_gate.py --region "$AWS_REGION" smoke \
+            --stack "$STACK" --env "$APP_ENV"

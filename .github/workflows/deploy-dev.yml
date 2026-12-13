@@ -1,0 +1,112 @@
+name: deploy-dev
+
+# Every merge to main deploys vehibot-dev, gated:
+#   1. ci.yml (lint, types, tests, cfn-lint, sam validate, cfn-guard)
+#   2. IAM Access Analyzer on the template's policies
+#   3. sam deploy --no-execute-changeset: CloudFormation pre-deployment validation runs
+#      on change-set creation; FAIL-mode findings leave the change set FAILED
+#   4. change-set report: validation events, changes, no replacement/removal of the
+#      table or the field key
+#   5. execute, then smoke checks (/health, motor and webhook functions)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  STACK: vehibot-dev
+  APP_ENV: dev
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: checks
+    # vehibot-gha-dev trusts tokens from refs/heads/main only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_ROLE_ARN }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+
+      - name: Resolve account (masked, never in the repo)
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          echo "::add-mask::$account"
+          echo "ACCOUNT=$account" >> "$GITHUB_ENV"
+
+      - name: IAM policy validation
+        run: |
+          uv run cfn-policy-validator parse --template-path template.yaml --region "$AWS_REGION" \
+            --parameters "Env=$APP_ENV" "ModelId=us.amazon.nova-2-lite-v1:0" > "$RUNNER_TEMP/policies.json"
+          uv run python scripts/validate_policies.py "$RUNNER_TEMP/policies.json" \
+            --region "$AWS_REGION" --blocking ERROR,SECURITY_WARNING
+
+      - name: sam build
+        run: sam build
+
+      - name: Create change set (no execute)
+        id: changeset
+        run: |
+          set +e
+          sam deploy --config-env "$APP_ENV" --region "$AWS_REGION" \
+            --no-execute-changeset --no-confirm-changeset --no-progressbar \
+            --s3-bucket "vehibot-artifacts-$ACCOUNT" \
+            --role-arn "arn:aws:iam::$ACCOUNT:role/vehibot-cfn-exec-role" 2>&1 | tee "$RUNNER_TEMP/sam-deploy.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if grep -q "No changes to deploy" "$RUNNER_TEMP/sam-deploy.log"; then
+            echo "changes=false" >> "$GITHUB_OUTPUT"
+            echo "No changes to deploy for $STACK." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          arn="$(grep -oE 'arn:aws:cloudformation:[^ ]+:changeSet/[^ ]+' "$RUNNER_TEMP/sam-deploy.log" | tail -1 || true)"
+          echo "CHANGE_SET=$arn" >> "$GITHUB_ENV"
+          echo "changes=true" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      # Runs even when change-set creation failed, to show why (validation events).
+      - name: Validation results and change set
+        if: ${{ !cancelled() && steps.changeset.outcome != 'skipped' && steps.changeset.outputs.changes != 'false' }}
+        run: |
+          uv run python scripts/deploy_gate.py --region "$AWS_REGION" report \
+            --stack "$STACK" --change-set "${CHANGE_SET:-}" --protect Table,FieldKey \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Execute change set
+        if: steps.changeset.outputs.changes == 'true'
+        run: |
+          uv run python scripts/deploy_gate.py --region "$AWS_REGION" execute \
+            --stack "$STACK" --change-set "$CHANGE_SET"
+
+      - name: Smoke checks
+        run: |
+          uv run python scripts/deploy_gate.py --region "$AWS_REGION" smoke \
+            --stack "$STACK" --env "$APP_ENV"
