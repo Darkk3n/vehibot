@@ -31,7 +31,7 @@ policies:  ## IAM Access Analyzer ValidatePolicy on both templates (needs aws lo
 	@mkdir -p .aws-sam
 	uv run cfn-policy-validator parse --template-path template.yaml $(AWS_ARGS) --parameters Env=prod ModelId=us.amazon.nova-2-lite-v1:0 > .aws-sam/policies-template.json
 	uv run python scripts/validate_policies.py .aws-sam/policies-template.json $(AWS_ARGS)
-	uv run cfn-policy-validator parse --template-path infra/bootstrap.yaml $(AWS_ARGS) --parameters GitHubOwner=Darkk3n RepoName=vehibot > .aws-sam/policies-bootstrap.json
+	uv run cfn-policy-validator parse --template-path infra/bootstrap.yaml $(AWS_ARGS) --parameters GitHubOwner=Darkk3n RepoName=vehibot GitHubOwnerId=5014837 RepoId=1493613512 > .aws-sam/policies-bootstrap.json
 	uv run python scripts/validate_policies.py .aws-sam/policies-bootstrap.json $(AWS_ARGS) --oidc-provider GitHubOidcProvider=token.actions.githubusercontent.com
 
 format:

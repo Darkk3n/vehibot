@@ -112,7 +112,7 @@ jobs:
               --region "$AWS_REGION" --blocking ERROR,SECURITY_WARNING
           done
           uv run cfn-policy-validator parse --template-path infra/bootstrap.yaml --region "$AWS_REGION" \
-            --parameters GitHubOwner=Darkk3n RepoName=vehibot > "$RUNNER_TEMP/policies-bootstrap.json"
+            --parameters GitHubOwner=Darkk3n RepoName=vehibot GitHubOwnerId=5014837 RepoId=1493613512 > "$RUNNER_TEMP/policies-bootstrap.json"
           uv run python scripts/validate_policies.py "$RUNNER_TEMP/policies-bootstrap.json" \
             --region "$AWS_REGION" --blocking ERROR,SECURITY_WARNING \
             --oidc-provider GitHubOidcProvider=token.actions.githubusercontent.com
