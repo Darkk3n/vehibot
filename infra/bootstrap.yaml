@@ -370,6 +370,18 @@ Resources:
                 Effect: Allow
                 Action: [cloudformation:ValidateTemplate, access-analyzer:ValidatePolicy]
                 Resource: "*"
+              - Sid: ValidationEvents
+                # Pre-deployment validation results of change sets (scripts/deploy_gate.py report).
+                Effect: Allow
+                Action: cloudformation:DescribeEvents
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/vehibot-dev/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/samcli-deploy*/*
+              - Sid: SmokeChecks
+                # Post-deploy check that motor and webhook exist with their env var names.
+                Effect: Allow
+                Action: lambda:GetFunctionConfiguration
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-dev-*
               - Sid: PassExecRole
                 Effect: Allow
                 Action: iam:PassRole
@@ -436,6 +448,18 @@ Resources:
                   - cloudformation:DescribeStackDriftDetectionStatus
                   - access-analyzer:ValidatePolicy
                 Resource: "*"
+              - Sid: ValidationEvents
+                # Pre-deployment validation results of change sets (scripts/deploy_gate.py report).
+                Effect: Allow
+                Action: cloudformation:DescribeEvents
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/vehibot-prod/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/samcli-deploy*/*
+              - Sid: TerminationProtection
+                # CLAUDE.md: vehibot-prod keeps stack termination protection on.
+                Effect: Allow
+                Action: cloudformation:UpdateTerminationProtection
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/vehibot-prod/*
               - Sid: ReadForDrift
                 # Drift detection reads live resources with the caller's credentials.
                 Effect: Allow
