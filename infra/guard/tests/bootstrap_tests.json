@@ -568,6 +568,100 @@
     }
   },
   {
+    "name": "exec role boundary deny missing DeletePolicy",
+    "input": {
+      "Resources": {
+        "GitHubCiRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-gha-ci",
+            "MaxSessionDuration": 3600,
+            "AssumeRolePolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Federated": {
+                      "Ref": "GitHubOidcProvider"
+                    }
+                  },
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {
+                    "StringEquals": {
+                      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                      "token.actions.githubusercontent.com:sub": {
+                        "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${RepoName}@${RepoId}:pull_request"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "CfnExecRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "RoleName": "vehibot-cfn-exec-role",
+            "Policies": [
+              {
+                "PolicyName": "stack-resources",
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Sid": "ProtectBoundary",
+                      "Effect": "Deny",
+                      "Action": [
+                        "iam:DeleteRolePermissionsBoundary",
+                        "iam:CreatePolicyVersion",
+                        "iam:DeletePolicyVersion",
+                        "iam:SetDefaultPolicyVersion"
+                      ],
+                      "Resource": "*"
+                    }
+                  ]
+                }
+              }
+            ],
+            "Tags": [
+              {
+                "Key": "Project",
+                "Value": "vehibot"
+              },
+              {
+                "Key": "ManagedBy",
+                "Value": "cloudformation"
+              }
+            ]
+          }
+        },
+        "Trail": {
+          "Type": "AWS::CloudTrail::Trail",
+          "Properties": {
+            "IsLogging": true,
+            "EnableLogFileValidation": true,
+            "IsMultiRegionTrail": true
+          }
+        }
+      }
+    },
+    "expectations": {
+      "rules": {
+        "exec_role_protects_boundary": "FAIL"
+      }
+    }
+  },
+  {
     "name": "trail without log file validation",
     "input": {
       "Resources": {

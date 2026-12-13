@@ -5,28 +5,43 @@
 
 let iam_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
 
-# GitHub OIDC roles: audience and an exact subject (repo + branch/environment/PR).
-let oidc_statements = %iam_roles.Properties.AssumeRolePolicyDocument.Statement[ Action == 'sts:AssumeRoleWithWebIdentity' ]
+# GitHub OIDC roles (vehibot-gha-*): web-identity trust with the audience and an exact
+# subject (repo + branch/environment/PR), never a StringLike wildcard; short sessions.
+# (A variable derived from %iam_roles with a statement filter never matched in
+# cfn-guard 3.4, so these select the roles directly from Resources.)
+let github_roles = Resources.*[
+    Type == 'AWS::IAM::Role'
+    Properties.RoleName == /^vehibot-gha-/
+]
 
-rule github_trust_scoped when %oidc_statements !empty {
-    %oidc_statements.Condition.StringEquals {
-        'token.actions.githubusercontent.com:aud' == 'sts.amazonaws.com'
-        'token.actions.githubusercontent.com:sub' exists <<GitHub roles pin aud and an exact sub; no wildcards>>
+rule github_trust_scoped when %github_roles !empty {
+    %github_roles.Properties.AssumeRolePolicyDocument.Statement[*] {
+        Action == 'sts:AssumeRoleWithWebIdentity' <<GitHub roles are assumed with web identity only>>
+        Condition.StringEquals.'token.actions.githubusercontent.com:aud' == 'sts.amazonaws.com' <<GitHub roles pin the sts.amazonaws.com audience>>
+        Condition.StringEquals.'token.actions.githubusercontent.com:sub' exists <<GitHub roles pin an exact sub>>
+        Condition.StringLike not exists <<No StringLike (wildcard) conditions on GitHub trust>>
     }
-    %oidc_statements.Condition.StringLike empty
 }
 
-rule github_sessions_short when %oidc_statements !empty {
-    %iam_roles[ Properties.RoleName == /^vehibot-gha-/ ].Properties.MaxSessionDuration <= 3600
+rule github_sessions_short when %github_roles !empty {
+    %github_roles.Properties.MaxSessionDuration <= 3600 <<GitHub role sessions last at most 1 hour>>
 }
 
 # The exec role must keep its deny on removing or rewriting the boundary.
-let exec_role = %iam_roles[ Properties.RoleName == 'vehibot-cfn-exec-role' ]
+let exec_role = Resources.*[
+    Type == 'AWS::IAM::Role'
+    Properties.RoleName == 'vehibot-cfn-exec-role'
+]
 
 rule exec_role_protects_boundary when %exec_role !empty {
+    some %exec_role.Properties.Policies[*].PolicyDocument.Statement[*].Sid == 'ProtectBoundary' <<The exec role keeps its ProtectBoundary statement>>
     %exec_role.Properties.Policies[*].PolicyDocument.Statement[ Sid == 'ProtectBoundary' ] {
-        Effect == 'Deny'
-        Action[*] in ['iam:DeleteRolePermissionsBoundary', 'iam:CreatePolicyVersion', 'iam:DeletePolicy', 'iam:DeletePolicyVersion', 'iam:SetDefaultPolicyVersion']
+        Effect == 'Deny' <<ProtectBoundary is a Deny>>
+        some Action[*] == 'iam:DeleteRolePermissionsBoundary'
+        some Action[*] == 'iam:CreatePolicyVersion'
+        some Action[*] == 'iam:DeletePolicy'
+        some Action[*] == 'iam:DeletePolicyVersion'
+        some Action[*] == 'iam:SetDefaultPolicyVersion'
     }
 }
 
