@@ -249,17 +249,30 @@ class ChatTools:
             v = self._find(_owner(call), cmd.alias)
         except _VehicleNotFoundError as exc:
             return _not_found(exc)
-        known = _known_odometer(v)
-        return ToolOutcome.ok(
-            alias=v.alias,
-            marca=v.make,
-            modelo=v.model,
-            anio=v.year,
-            kilometraje=format_km(known.value) if known else "no registrado",
-            kilometraje_al=format_date(v.odometer_updated_on) if v.odometer_updated_on else None,
-            placa=self._placeholder(v.plate, call) or "no registrada",
-            vin=self._placeholder(v.vin, call) or "no registrado",
-        )
+        wanted = cmd.fields
+        data: dict[str, object] = {"alias": v.alias}
+
+        def want(field: str) -> bool:
+            return wanted is None or field in wanted
+
+        if want("marca"):
+            data["marca"] = v.make
+        if want("modelo"):
+            data["modelo"] = v.model
+        if want("anio"):
+            data["anio"] = v.year
+        if want("kilometraje"):
+            known = _known_odometer(v)
+            data["kilometraje"] = format_km(known.value) if known else "no registrado"
+            if v.odometer_updated_on:
+                data["kilometraje_al"] = format_date(v.odometer_updated_on)
+        # A marker is held only for a sensitive field that was asked for, so nothing else
+        # can be revealed in the reply.
+        if want("placa"):
+            data["placa"] = self._placeholder(v.plate, call) or "no registrada"
+        if want("vin"):
+            data["vin"] = self._placeholder(v.vin, call) or "no registrado"
+        return ToolOutcome.ok(**data)
 
     def update_odometer(self, cmd: UpdateOdometer, call: ToolCallContext) -> ToolOutcome:
         owner_id = _owner(call)
