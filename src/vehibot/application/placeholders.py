@@ -74,9 +74,16 @@ def strip_placeholders(text: str) -> str:
     return _TOKEN.sub(REDACTED, text)
 
 
+_SEPARATORS = re.compile(r"[\s\-./]+")
+
+
 def redact(text: str, values: list[str]) -> str:
-    """Remove sensitive values the user typed (as the model copied them into tool arguments)
-    before the turn is stored as conversation context. Case-insensitive; longest first."""
-    for value in sorted({v for v in values if len(v.strip()) >= 3}, key=len, reverse=True):
-        text = re.sub(re.escape(value.strip()), REDACTED, text, flags=re.IGNORECASE)
+    """Remove sensitive values the user typed before the turn is stored as context.
+
+    The model may copy a value differently from how the user wrote it (`abc-123-d` vs
+    `ABC123D`), so matching ignores case and the separators plates and policies use."""
+    keys = {_SEPARATORS.sub("", v) for v in values}
+    for key in sorted((k for k in keys if len(k) >= 3), key=len, reverse=True):
+        pattern = r"[\s\-./]*".join(re.escape(ch) for ch in key)
+        text = re.sub(pattern, REDACTED, text, flags=re.IGNORECASE)
     return text

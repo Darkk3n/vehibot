@@ -46,6 +46,12 @@ def test_strip_and_redact() -> None:
     )
 
 
+def test_redact_ignores_separators_and_case() -> None:
+    text = "placa abc-123-d, vin 3vw 1k12 34m567 890, otra ABC 123 D"
+    out = redact(text, ["ABC123D", "3VW1K1234M567890"])
+    assert out == f"placa {REDACTED}, vin {REDACTED}, otra {REDACTED}"
+
+
 def test_mexican_date_formats() -> None:
     assert format_date(date(2026, 12, 20)) == "20 de diciembre de 2026"
     assert format_long_date(date(2026, 12, 12)) == "sábado 12 de diciembre de 2026"

@@ -13,6 +13,7 @@ from vehibot.application.tools.catalog import GetVehicle, RegisterOwner
 from vehibot.application.tools.registry import ToolRegistry
 from vehibot.application.use_cases.converse import (
     FALLBACK_REPLY,
+    TEXT_ONLY_REPLY,
     TOO_LONG_REPLY,
     Converse,
     ConverseRequest,
@@ -128,6 +129,22 @@ def test_runaway_tool_loop_falls_back() -> None:
     result = engine(ask("hola"), CTX)
     assert result.text == FALLBACK_REPLY
     assert len(llm.calls) == 5  # MAX_TOOL_ROUNDS + the final attempt
+    assert "Ya no puedes usar más herramientas" in llm.calls[-1][0]
+    assert "Ya no puedes" not in llm.calls[-2][0]
+
+
+def test_last_round_reports_what_was_done() -> None:
+    replies = [tool_reply("listar_vehiculos", {}, f"t{i}") for i in range(4)]
+    llm = FakeLlm([*replies, text_reply("Ya registré lo que pude.")])
+    engine, _, _, _ = build(llm, listar_vehiculos=lambda c, x: ToolOutcome.ok(vehiculos=[]))
+    assert engine(ask("hola"), CTX).text == "Ya registré lo que pude."
+
+
+def test_empty_message_gets_a_text_only_reply() -> None:
+    llm = FakeLlm([])
+    engine, _, _, _ = build(llm)
+    assert engine(ask("   "), CTX).text == TEXT_ONLY_REPLY
+    assert llm.calls == []
 
 
 def test_history_is_trimmed_and_alternates() -> None:

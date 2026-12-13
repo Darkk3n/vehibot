@@ -33,6 +33,11 @@ HISTORY_TURNS = 6
 MAX_USER_CHARS = 2_000
 FALLBACK_REPLY = "Perdón, no pude completar eso. ¿Me lo puedes decir de otra forma?"
 TOO_LONG_REPLY = "Tu mensaje es muy largo. ¿Me lo puedes resumir?"
+TEXT_ONLY_REPLY = "Por ahora solo entiendo mensajes de texto."
+LAST_ROUND_NOTE = (
+    "\n- Ya no puedes usar más herramientas en este mensaje. Responde ahora con lo que ya "
+    "hiciste y lo que falta."
+)
 REVEAL_PURPOSE = "reply"
 
 # Some models leak their reasoning or wrap the answer in tags (seen with Nova Micro/Lite).
@@ -101,6 +106,8 @@ class Converse:
 
     def __call__(self, request: ConverseRequest, ctx: RequestContext) -> ConverseResult:
         started = time.monotonic()
+        if not request.text.strip():
+            return ConverseResult(TEXT_ONLY_REPLY, request.owner_id, 0)
         if len(request.text) > MAX_USER_CHARS:
             return ConverseResult(TOO_LONG_REPLY, request.owner_id, 0)
 
@@ -117,6 +124,11 @@ class Converse:
         while True:
             rounds += 1
             system = build_system_prompt(self._clock.today(), owner_name)
+            last_round = rounds > self._max_rounds
+            if last_round:
+                # Tools stay declared (Converse needs them once the history has tool blocks),
+                # but the model is told to answer, so the user hears what was already saved.
+                system += LAST_ROUND_NOTE
             answer = self._llm.converse(
                 system, messages, self._tools.specs(registered=owner_id is not None)
             )
@@ -125,7 +137,7 @@ class Converse:
             if answer.stop_reason != "tool_use" or not uses:
                 reply = clean_reply(answer.message.text)
                 break
-            if rounds > self._max_rounds:
+            if last_round:
                 break
             call = ToolCallContext(request=ctx, owner_id=owner_id, vault=vault)
             results = []
