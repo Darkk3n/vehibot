@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
-  VehiBot workload stack (vehibot-dev / vehibot-prod). Stage 0: HTTP API with a public
-  GET /health check that proves the deploy path (cfn-exec role, boundary, naming, tags).
+  VehiBot workload stack (vehibot-dev / vehibot-prod). HTTP API with public GET /health,
+  the single data table, the updates queue with its DLQ, and the webhook and engine roles.
 
 Parameters:
   Env:
@@ -109,7 +109,208 @@ Resources:
             Method: GET
             Path: /health
 
+  # ------------------------------------------------------------------- Data
+  # Single table (docs/data-model.md). Retained on stack delete in every env so a
+  # bad deploy can't drop data; remove it by hand after the hackathon (SETUP.md).
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub vehibot-${Env}
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [IsProd, true, false]
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProd, true, false]
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+        - { AttributeName: GSI1PK, AttributeType: S }
+        - { AttributeName: GSI1SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        # Sparse: only items with a due date carry GSI1PK = DUE.
+        - IndexName: GSI1
+          KeySchema:
+            - { AttributeName: GSI1PK, KeyType: HASH }
+            - { AttributeName: GSI1SK, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # -------------------------------------------------------------- Queues
+  # Telegram updates: webhook -> queue -> engine. Visibility is 6x the engine
+  # timeout, so the motor function MUST set `Timeout: 30` (Globals is 5); if it
+  # changes, change VisibilityTimeout too. After 3 failed receives -> DLQ.
+  UpdatesDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub vehibot-${Env}-updates-dlq
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  UpdatesQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub vehibot-${Env}-updates
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 86400
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt UpdatesDeadLetterQueue.Arn
+        maxReceiveCount: 3
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  UpdatesQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref UpdatesQueue, !Ref UpdatesDeadLetterQueue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sqs:*
+            Resource: [!GetAtt UpdatesQueue.Arn, !GetAtt UpdatesDeadLetterQueue.Arn]
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
+
+  # ---------------------------------------------------- Roles for Stage 2
+  # The functions that use these roles (POST /webhook and the engine worker)
+  # are added by the channel PR. Roles, log groups and grants live here.
+  WebhookLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/vehibot-${Env}-webhook
+      RetentionInDays: 7
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  WebhookRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-webhook-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: webhook
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${WebhookLogGroup.Arn}
+              - Sid: Enqueue
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt UpdatesQueue.Arn
+              - Sid: DedupeOnly
+                # Put the UPDATE#<id> dedupe item; no reads, no other partitions.
+                Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt Table.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ["UPDATE#*"]
+              - Sid: WebhookSecret
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vehibot/${Env}/telegram/webhook-secret
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  MotorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/vehibot-${Env}-motor
+      RetentionInDays: 7
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # KMS (field key) and Bedrock grants join this role in Stage 3.
+  MotorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-motor-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: motor
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${MotorLogGroup.Arn}
+              - Sid: ConsumeUpdates
+                Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility, sqs:GetQueueAttributes]
+                Resource: !GetAtt UpdatesQueue.Arn
+              - Sid: Data
+                # No DeleteItem and no Scan: soft deletes only, every read keyed by owner.
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query, dynamodb:ConditionCheckItem]
+                Resource: !GetAtt Table.Arn
+              - Sid: BotToken
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vehibot/${Env}/telegram/token
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
 Outputs:
+  TableName:
+    Value: !Ref Table
+  UpdatesQueueUrl:
+    Value: !Ref UpdatesQueue
+  UpdatesDeadLetterQueueUrl:
+    Value: !Ref UpdatesDeadLetterQueue
   ApiUrl:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
   HealthUrl:

@@ -20,7 +20,7 @@ lint:  ## Same checks as CI
 	uv run ruff format --check .
 	uv run mypy
 	uv run cfn-lint --regions us-east-2 -- infra/*.yaml
-	@if [ -s template.yaml ]; then uv run cfn-lint --regions us-east-2 -- template.yaml; fi
+	uv run cfn-lint --regions us-east-2 -- template.yaml
 
 format:
 	uv run ruff check --fix .
