@@ -179,6 +179,16 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Sid: SamTransform
+                # With a service role, CloudFormation expands the SAM transform as this role.
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              - Sid: ReadArtifacts
+                # Lambda fetches the code package with this role's credentials.
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub ${ArtifactsBucket.Arn}/*
               - Sid: Functions
                 Effect: Allow
                 Action: lambda:*
