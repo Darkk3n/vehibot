@@ -79,7 +79,7 @@ class SavePolicy:
     alias: str
     insurer: str
     number: PolicyNumber
-    starts_on: date
+    starts_on: date | None
     expires_on: date
 
 
@@ -236,7 +236,9 @@ TOOLS: tuple[ToolDefinition, ...] = (
     ToolDefinition(
         _spec(
             "guardar_poliza",
-            "Guarda o reemplaza la póliza de seguro de un vehículo.",
+            "Guarda o reemplaza la póliza de seguro de un vehículo. Necesita aseguradora, "
+            "número y fecha de vencimiento; pide las que falten. El inicio es opcional: "
+            "no lo inventes.",
             _schema(
                 {
                     "alias": _ALIAS,
@@ -245,14 +247,14 @@ TOOLS: tuple[ToolDefinition, ...] = (
                     "inicio": {"type": "string", "description": _DATE},
                     "fin": {"type": "string", "description": f"Vencimiento. {_DATE}"},
                 },
-                ("alias", "aseguradora", "numero", "inicio", "fin"),
+                ("alias", "aseguradora", "numero", "fin"),
             ),
         ),
         lambda a: SavePolicy(
             alias=text(a, "alias", max_len=30),
             insurer=text(a, "aseguradora", max_len=60),
             number=PolicyNumber(text(a, "numero", max_len=40)),
-            starts_on=day(a, "inicio"),
+            starts_on=optional_day(a, "inicio"),
             expires_on=day(a, "fin"),
         ),
         sensitive_args=("numero",),

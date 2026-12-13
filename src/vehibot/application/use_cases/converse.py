@@ -54,6 +54,7 @@ class ConverseRequest:
     text: str
     owner_id: UserId | None = None
     owner_name: str | None = None
+    telegram_id: int | None = None  # set by the Telegram handler; the web can't register
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +140,9 @@ class Converse:
                 break
             if last_round:
                 break
-            call = ToolCallContext(request=ctx, owner_id=owner_id, vault=vault)
+            call = ToolCallContext(
+                request=ctx, owner_id=owner_id, vault=vault, telegram_id=request.telegram_id
+            )
             results = []
             for use in uses:
                 tools_used.append(use.name)
@@ -149,7 +152,9 @@ class Converse:
                     owner_id = outcome.registered_owner
                     name = outcome.content.get("nombre")
                     owner_name = name if isinstance(name, str) else owner_name
-                    call = ToolCallContext(request=ctx, owner_id=owner_id, vault=vault)
+                    call = ToolCallContext(
+                        request=ctx, owner_id=owner_id, vault=vault, telegram_id=request.telegram_id
+                    )
                 results.append(ToolResult(use.tool_use_id, outcome.content, outcome.is_error))
             messages.append(ChatMessage("user", tuple(results)))
 

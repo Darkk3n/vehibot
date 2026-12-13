@@ -7,7 +7,7 @@ from vehibot.application.ports.context import RequestContext
 from vehibot.application.ports.conversation import ChatMessage, ChatTurn, LlmReply, ToolSpec
 from vehibot.domain.value_objects.enums import Source
 from vehibot.domain.value_objects.ids import UserId
-from vehibot.domain.value_objects.sensitive import SealedValue
+from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
 
 OWNER = UserId("01JF0000000000000000000001")
 NEW_OWNER = UserId("01JF0000000000000000000002")
@@ -45,8 +45,8 @@ class FakeCipher:
     def __init__(self) -> None:
         self.reveals: list[tuple[str, UserId, str]] = []
 
-    def seal(self, plaintext: str, field: object, owner_id: UserId) -> SealedValue:
-        raise NotImplementedError
+    def seal(self, plaintext: str, field: SensitiveField, owner_id: UserId) -> SealedValue:
+        return SealedValue(field, f"ct:{plaintext}".encode())
 
     def reveal(
         self, sealed: SealedValue, owner_id: UserId, ctx: RequestContext, purpose: str

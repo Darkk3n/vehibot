@@ -25,6 +25,7 @@ class ToolCallContext:
     request: RequestContext
     owner_id: UserId | None
     vault: PlaceholderVault
+    telegram_id: int | None = None  # only for registration; never logged or returned
 
 
 @dataclass(frozen=True, slots=True)
