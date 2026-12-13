@@ -62,8 +62,7 @@ tests/{unit,integration}/
    ```
 3. Deploy dev and call the health check (needs `aws login --profile vehibot`):
    ```bash
-   make build
-   make deploy
+   make deploy   # runs make build first
    curl "$(aws cloudformation describe-stacks --stack-name vehibot-dev --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue" --output text)"
    ```
 
