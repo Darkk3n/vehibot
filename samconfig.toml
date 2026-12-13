@@ -1,5 +1,5 @@
 # No secrets here. The artifacts bucket and cfn-exec role ARN contain the account id,
-# so they are passed at deploy time (see `make deploy`; the deploy workflows arrive in Stage 2).
+# so they are passed at deploy time (see `make deploy` and .github/workflows/deploy-*.yml).
 version = 0.1
 
 [default.build.parameters]

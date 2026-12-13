@@ -1,0 +1,99 @@
+#
+# cfn-guard rules for template.yaml (vehibot-dev / vehibot-prod), on top of common.guard.
+# They mirror what vehibot-cfn-exec-role and vehibot-boundary enforce at deploy time,
+# so a violation fails the PR instead of a half-applied deploy.
+#   cfn-guard validate --rules infra/guard/workload.guard --data template.yaml
+#
+
+let iam_roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+
+# -------------------------------------------------------- Boundary and names
+rule globals_set_boundary {
+    Globals.Function.PermissionsBoundary.'Fn::Sub' == /:policy\/vehibot-boundary$/ <<Globals.Function.PermissionsBoundary must be vehibot-boundary>>
+}
+
+rule roles_carry_boundary when %iam_roles !empty {
+    %iam_roles.Properties.PermissionsBoundary.'Fn::Sub' == /:policy\/vehibot-boundary$/ <<Every role sets PermissionsBoundary to vehibot-boundary (the exec role refuses others)>>
+}
+
+rule roles_named_by_env when %iam_roles !empty {
+    %iam_roles.Properties.RoleName.'Fn::Sub' == /^vehibot-\$\{Env\}-/ <<Roles are named vehibot-${Env}-* (the exec role can only create those)>>
+}
+
+# ------------------------------------------------------------------ Bedrock
+# CLAUDE.md: no "Resource": "*" for Bedrock; list exact ARNs.
+rule bedrock_resources_exact when %iam_roles !empty {
+    %iam_roles.Properties.Policies[*].PolicyDocument.Statement[ Action == /^bedrock:/ or Action[*] == /^bedrock:/ ] {
+        # Intrinsics (!Sub) are maps and can't be "*"; only compare literal strings.
+        when Resource is_string {
+            Resource != '*' <<Bedrock statements must list exact inference-profile and model ARNs>>
+        }
+        when Resource is_list {
+            Resource[*] {
+                when this is_string {
+                    this != '*' <<Bedrock statements must list exact inference-profile and model ARNs>>
+                }
+            }
+        }
+    }
+}
+
+# ----------------------------------------------------------- Stateful data
+let tables = Resources.*[ Type == 'AWS::DynamoDB::Table' ]
+let keys = Resources.*[ Type == 'AWS::KMS::Key' ]
+
+rule tables_retained when %tables !empty {
+    %tables {
+        DeletionPolicy == 'Retain'
+        UpdateReplacePolicy == 'Retain' <<The table is retained on delete and on replacement>>
+    }
+    %tables.Properties.BillingMode == 'PAY_PER_REQUEST'
+}
+
+rule keys_retained_and_rotated when %keys !empty {
+    %keys {
+        DeletionPolicy == 'Retain'
+        UpdateReplacePolicy == 'Retain'
+        Properties.EnableKeyRotation == true <<The field key is retained and rotated>>
+    }
+}
+
+# ------------------------------------------------------------ Logs and API
+let log_groups = Resources.*[ Type == 'AWS::Logs::LogGroup' ]
+
+rule log_retention_seven_days when %log_groups !empty {
+    %log_groups.Properties.RetentionInDays == 7 <<Log retention is 7 days>>
+}
+
+let http_apis = Resources.*[ Type == 'AWS::Serverless::HttpApi' ]
+
+rule http_api_throttled when %http_apis !empty {
+    %http_apis.Properties.DefaultRouteSettings {
+        ThrottlingBurstLimit exists
+        ThrottlingRateLimit exists <<Keep route throttling on the HTTP API>>
+    }
+}
+
+# --------------------------------------------------------------------- Tags
+# Project, Env, Owner, ManagedBy on everything that takes a Key/Value tag list.
+let tagged = Resources.*[
+    Type in ['AWS::IAM::Role', 'AWS::DynamoDB::Table', 'AWS::SQS::Queue', 'AWS::Logs::LogGroup', 'AWS::KMS::Key']
+]
+
+rule resources_tagged when %tagged !empty {
+    %tagged.Properties {
+        Tags[ Key == 'Project' ].Value == 'vehibot'
+        Tags[ Key == 'Env' ] !empty
+        Tags[ Key == 'Owner' ] !empty
+        Tags[ Key == 'ManagedBy' ].Value == 'sam' <<Tag Project=vehibot, Env, Owner and ManagedBy=sam>>
+    }
+}
+
+rule function_tags_in_globals {
+    Globals.Function.Tags {
+        Project == 'vehibot'
+        Env exists
+        Owner exists
+        ManagedBy == 'sam'
+    }
+}

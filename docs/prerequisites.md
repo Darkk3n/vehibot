@@ -17,11 +17,14 @@ The commands assume the repo root as the working directory. Windows examples use
 | AWS SAM CLI | ≥ 1.175 (builds with `BuildMethod: python-uv`) | `winget install --id Amazon.SAM-CLI -e` | `brew install aws-sam-cli` | `sam --version` |
 | GNU make | ≥ 4 | `winget install --id ezwinports.make -e` | preinstalled / `xcode-select --install` | `make --version` |
 | Node.js + npm (web chat, stage 5) | 20 LTS+ | `winget install --id OpenJS.NodeJS.LTS -e` | `brew install node` | `node --version` |
+| cfn-guard (optional, `make guard`; CI always runs it) | 3.4.0 | download `cfn-guard-v3-x86_64-windows-latest.tar.gz` from the [3.4.0 release](https://github.com/aws-cloudformation/cloudformation-guard/releases/tag/3.4.0), extract, put `cfn-guard.exe` on `PATH` | `brew install cloudformation-guard` (or the `cfn-guard-v3-*-macos/ubuntu-latest.tar.gz` asset of the same release) | `cfn-guard --version` |
+| actionlint (optional, workflow lint) | ≥ 1.7 | `winget install --id rhysd.actionlint -e` | `brew install actionlint` | `actionlint --version` |
 
 Notes:
 - After a `winget` install, open a new terminal so the updated `PATH` is picked up.
 - **Windows:** the `Makefile` uses POSIX shell syntax. Run `make` targets from **Git Bash**, not PowerShell or cmd. (`uv run ...` commands work from any shell.)
 - `cfn-guard` is only needed in CI; local install is optional.
+- `cfn-policy-validator` (IAM Access Analyzer checks, `make policies`) is a dev dependency installed by `uv sync`; nothing to install. Verify: `uv run cfn-policy-validator --version`. It only uses `parse` plus `access-analyzer:ValidatePolicy`, because the project's SCP denies the analyzer APIs that `cfn-policy-validator validate` needs.
 
 ## 2. Access
 
