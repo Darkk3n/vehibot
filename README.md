@@ -33,6 +33,20 @@ EventBridge Scheduler ──► reminders λ ──► GSI1 (due dates) ──�
 | POST | `/webhook` | Telegram secret token header | Telegram updates | Stage 2 |
 | POST | `/chat` | TBD | Web chat | Stage 5 |
 
+## Domain model
+
+Pure Python in `src/vehibot/domain` (no AWS, no I/O, no logging). Key design: [docs/data-model.md](docs/data-model.md).
+
+- **Entities:** `Owner`, `Vehicle`, `InsurancePolicy`, `RegistrationCard`, `ServiceEvent`, `MaintenancePlan`. All are immutable and validated on creation.
+- **Sensitive values:** `Plate`, `Vin`, `PolicyNumber` and `RegistrationNumber` are validated in clear but print as `***`. Entities only hold them sealed (`SealedValue`, ciphertext). Only `vin_last4` stays in clear.
+- **Maintenance rules** (`domain/services/maintenance.py`):
+  - A plan is due at whichever comes first, km or date.
+  - Default intervals: oil 10,000 km / 6 months, major service 40,000 km / 24 months, tire rotation 10,000 km, new tires 50,000 km / 5 years, battery 3 years.
+  - Warn when fewer than 1,000 km remain.
+  - Remind 15 days ahead, and never twice within 7 days.
+  - Logging a service resets the plan.
+- **Ports** (`application/ports`): repositories scoped by owner with optimistic locking, `FieldCipher` (seal/reveal with audit), `AuditLog`, `AppLogger`, `Clock`, `IdGenerator`, `RequestContext`. The conversation ports (`LlmClient`, `ConversationStore`, `ChatChannel`) are a draft for Gerardo to shape.
+
 ## Stack
 
 Python 3.12 · AWS SAM · Lambda (arm64) · API Gateway HTTP API · SQS · DynamoDB on-demand · KMS · EventBridge Scheduler · Bedrock (Nova / Claude Haiku) · S3 + CloudFront · SSM Parameter Store · CloudWatch · GitHub Actions with OIDC · React (Vite).
@@ -72,8 +86,8 @@ tests/{unit,integration}/
 
 | Stage | Scope | Done when | Status |
 |---|---|---|---|
-| 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` deploy · ⏳ Gerardo's deploy, SSM bot parameters |
-| 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | 🚧 next |
+| 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` live in dev · ⏳ Gerardo's deploy, SSM bot parameters |
+| 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | 🚧 domain, maintenance rules, ports and data model in review (Francisco) · ⏳ tool schemas, system prompt (Gerardo) |
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | ⏳ |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | ⏳ |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
