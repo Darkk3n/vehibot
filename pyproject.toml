@@ -1,0 +1,61 @@
+[project]
+name = "vehibot"
+version = "0.1.0"
+description = "Copiloto de tus vehículos en Telegram, serverless en AWS"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "aws-lambda-powertools>=3.0",
+    "boto3>=1.35",
+]
+
+[dependency-groups]
+dev = [
+    "cfn-lint>=1.20",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vehibot"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "B",       # bugbear
+    "UP",      # pyupgrade
+    "SIM",     # simplify
+    "N",       # naming
+    "S",       # bandit (security)
+    "DTZ",     # timezone-aware datetimes
+    "T20",     # no print(); use the logger
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is how pytest works
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["vehibot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs AWS credentials; not run in CI",
+]

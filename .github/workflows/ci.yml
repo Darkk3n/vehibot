@@ -9,9 +9,34 @@ permissions:
   contents: read
 
 jobs:
+  # The job id `ci` is the required status check on main; don't rename it.
   ci:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Placeholder
-        run: echo "CI placeholder; ruff, mypy, pytest and sam validate come later."
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Types
+        run: uv run mypy
+
+      - name: Tests
+        run: uv run pytest -m "not integration"
+
+      - name: CloudFormation lint
+        run: |
+          uv run cfn-lint --regions us-east-2 -- infra/*.yaml
+          if [ -s template.yaml ]; then uv run cfn-lint --regions us-east-2 -- template.yaml; fi
+
+      # Still to add once template.yaml exists: sam validate --lint, cfn-guard,
+      # and IAM Access Analyzer through the AWS_CI_ROLE_ARN role (needs id-token: write).
