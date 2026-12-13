@@ -1,0 +1,29 @@
+"""GET /health: public liveness check (no authentication).
+
+Returns the current UTC time, status code 200 and a short message. It touches no
+data, secrets or AWS services, so it is safe to expose without auth.
+"""
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+HEALTHY_MESSAGE = "VehiBot service is healthy"
+
+
+def build_health_body(now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "statusCode": 200,
+        "message": HEALTHY_MESSAGE,
+        "timestamp": now().isoformat(),
+    }
+
+
+def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "application/json", "Cache-Control": "no-store"},
+        "body": json.dumps(build_health_body()),
+    }

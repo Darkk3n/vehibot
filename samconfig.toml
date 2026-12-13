@@ -1,0 +1,24 @@
+# No secrets here. The artifacts bucket and cfn-exec role ARN contain the account id,
+# so they are passed at deploy time (see `make deploy` and the deploy workflows).
+version = 0.1
+
+[default.build.parameters]
+cached = true
+
+[dev.deploy.parameters]
+stack_name = "vehibot-dev"
+region = "us-east-2"
+capabilities = "CAPABILITY_NAMED_IAM"
+parameter_overrides = "Env=dev"
+confirm_changeset = false
+fail_on_empty_changeset = false
+tags = "Project=vehibot Env=dev ManagedBy=sam"
+
+[prod.deploy.parameters]
+stack_name = "vehibot-prod"
+region = "us-east-2"
+capabilities = "CAPABILITY_NAMED_IAM"
+parameter_overrides = "Env=prod"
+confirm_changeset = true
+fail_on_empty_changeset = false
+tags = "Project=vehibot Env=prod ManagedBy=sam"

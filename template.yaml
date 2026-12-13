@@ -1,0 +1,108 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  VehiBot workload stack (vehibot-dev / vehibot-prod). Stage 0: HTTP API with a public
+  GET /health check that proves the deploy path (cfn-exec role, boundary, naming, tags).
+
+Parameters:
+  Env:
+    Type: String
+    AllowedValues: [dev, prod]
+  OwnerTag:
+    Type: String
+    Default: vehibot-team
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 128
+    Timeout: 5
+    PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+    Environment:
+      Variables:
+        ENV: !Ref Env
+    Tags:
+      Project: vehibot
+      Env: !Ref Env
+      Owner: !Ref OwnerTag
+      ManagedBy: sam
+
+Resources:
+  # ------------------------------------------------------------------ HTTP API
+  # /webhook and /chat join this API in Stage 2. Throttling keeps the public
+  # routes cheap if someone hammers them.
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub vehibot-${Env}-api
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      Tags:
+        Project: vehibot
+        Env: !Ref Env
+        Owner: !Ref OwnerTag
+        ManagedBy: sam
+
+  # -------------------------------------------------------------- GET /health
+  HealthLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/vehibot-${Env}-health
+      RetentionInDays: 7
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  HealthRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-health-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${HealthLogGroup.Arn}
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: HealthLogGroup
+    Properties:
+      FunctionName: !Sub vehibot-${Env}-health
+      Description: Public liveness check, no authentication and no data access.
+      CodeUri: src/
+      Handler: vehibot.interfaces.health.handler
+      Role: !GetAtt HealthRole.Arn
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: GET
+            Path: /health
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  HealthUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/health
