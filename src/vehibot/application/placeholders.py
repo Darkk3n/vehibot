@@ -20,7 +20,7 @@ LABELS: dict[SensitiveField, str] = {
     SensitiveField.REGISTRATION_NUMBER: "TARJETA",
 }
 UNAVAILABLE = "[dato no disponible]"
-REDACTED = "[dato protegido]"
+REDACTED = "[dato guardado]"
 
 # Tolerates the spacing a model may add: {{ PLACA : 1 }}.
 _TOKEN = re.compile(r"\{\{\s*([A-Z]+)\s*:\s*([A-Za-z0-9]+)\s*\}\}")

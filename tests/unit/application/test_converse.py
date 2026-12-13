@@ -73,7 +73,7 @@ def test_tool_round_trip_reveals_only_at_the_end() -> None:
     assert "ABC123D" not in str(llm.calls)
     # Stored context keeps the placeholder; one audited reveal.
     assert store.turns["chat-1"][-1] == ChatTurn(
-        "assistant", "La placa del Vocho es [dato protegido]."
+        "assistant", "La placa del Vocho es [dato guardado]."
     )
     assert cipher.reveals == [("plate", OWNER, "reply")]
     fields = logger.records[-1][2]
@@ -103,7 +103,7 @@ def test_sensitive_values_typed_by_the_user_are_not_stored() -> None:
     engine, store, _, _ = build(llm, guardar_poliza=save)
     engine(ask("Mi póliza del Vocho es la pol-778899 de GNP, del 1 de enero a 2027"), CTX)
     stored = [t.text for t in store.turns["chat-1"]]
-    assert all("778899" not in t and "[dato protegido]" in t for t in stored)
+    assert all("778899" not in t and "[dato guardado]" in t for t in stored)
 
 
 def test_registration_mid_conversation_unlocks_tools() -> None:
