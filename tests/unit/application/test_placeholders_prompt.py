@@ -1,0 +1,62 @@
+from datetime import date
+
+from app_fakes import CTX, OWNER, FakeCipher
+
+from vehibot.application.formatting import format_date, format_km, format_long_date
+from vehibot.application.placeholders import (
+    REDACTED,
+    UNAVAILABLE,
+    PlaceholderVault,
+    redact,
+    strip_placeholders,
+)
+from vehibot.application.prompts import build_system_prompt
+from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
+
+
+def sealed(kind: SensitiveField, plain: str) -> SealedValue:
+    return SealedValue(kind, f"ct:{plain}".encode())
+
+
+def test_vault_gives_stable_placeholders_per_value() -> None:
+    vault = PlaceholderVault()
+    plate = sealed(SensitiveField.PLATE, "ABC123D")
+    assert vault.hold(plate, OWNER) == "{{PLACA:1}}"
+    assert vault.hold(plate, OWNER) == "{{PLACA:1}}"
+    assert vault.hold(sealed(SensitiveField.PLATE, "XYZ987"), OWNER) == "{{PLACA:2}}"
+    assert vault.hold(sealed(SensitiveField.VIN, "V"), OWNER) == "{{VIN:1}}"
+
+
+def test_reveal_swaps_known_audits_once_and_blanks_unknown() -> None:
+    vault = PlaceholderVault()
+    token = vault.hold(sealed(SensitiveField.PLATE, "ABC123D"), OWNER)
+    cipher = FakeCipher()
+    text = f"Tu placa es {token}. Repito: {{{{ PLACA : 1 }}}}. Otra: {{{{PLACA:9}}}}"
+    out = vault.reveal_in(text, cipher, CTX, "reply")
+    assert out == f"Tu placa es ABC123D. Repito: ABC123D. Otra: {UNAVAILABLE}"
+    assert cipher.reveals == [("plate", OWNER, "reply")]
+
+
+def test_strip_and_redact() -> None:
+    assert strip_placeholders("placa {{PLACA:1}}") == f"placa {REDACTED}"
+    text = "Mi placa es abc-123-d y la póliza POL-1"
+    assert (
+        redact(text, ["ABC-123-D", "POL-1", "  "])
+        == f"Mi placa es {REDACTED} y la póliza {REDACTED}"
+    )
+
+
+def test_mexican_date_formats() -> None:
+    assert format_date(date(2026, 12, 20)) == "20 de diciembre de 2026"
+    assert format_long_date(date(2026, 12, 12)) == "sábado 12 de diciembre de 2026"
+    assert format_km(85300) == "85,300 km"
+
+
+def test_prompt_has_today_rules_and_registration_state() -> None:
+    unregistered = build_system_prompt(date(2026, 12, 12), None)
+    assert "sábado 12 de diciembre de 2026" in unregistered
+    assert "{{PLACA:1}}" in unregistered
+    assert "registrar_usuario" in unregistered
+    registered = build_system_prompt(date(2026, 12, 12), "Gera {x}")
+    assert "se llama Gera {x}" in registered
+    assert "registrar_usuario" not in registered
