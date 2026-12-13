@@ -4,11 +4,16 @@ builds on them (CLAUDE.md, Team)."""
 from vehibot.application.ports.context import RequestContext
 from vehibot.application.ports.conversation import (
     ChatChannel,
+    ChatMessage,
     ChatTurn,
     ConversationStore,
     LlmClient,
     LlmReply,
-    ToolCall,
+    Part,
+    TextPart,
+    ToolResult,
+    ToolSpec,
+    ToolUse,
 )
 from vehibot.application.ports.repositories import (
     DocumentRepository,
@@ -26,6 +31,7 @@ __all__ = [
     "AuditEntry",
     "AuditLog",
     "ChatChannel",
+    "ChatMessage",
     "ChatTurn",
     "Clock",
     "ConversationStore",
@@ -37,8 +43,12 @@ __all__ = [
     "LlmClient",
     "LlmReply",
     "OwnerRepository",
+    "Part",
     "PlanRepository",
     "RequestContext",
-    "ToolCall",
+    "TextPart",
+    "ToolResult",
+    "ToolSpec",
+    "ToolUse",
     "VehicleRepository",
 ]
