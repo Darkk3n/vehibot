@@ -226,3 +226,4 @@ CLAUDE.local.md
 .env
 .aws-sam/
 .DS_Store
+.vs/

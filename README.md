@@ -1,0 +1,96 @@
+# VehiBot
+
+**Tu copiloto vehicular en Telegram.** Registra y consulta en lenguaje natural todo sobre tus vehículos: datos, póliza, tarjeta de circulación, servicios y vencimientos, con recordatorios automáticos.
+
+*Telegram bot (plus a minimal web chat) that records and answers, in natural language, everything about your vehicles. 100% serverless on AWS.*
+
+Entry for the CódigoFacilito + AWS hackathon, **"Copilotos inteligentes"** challenge.
+
+## The problem it solves
+
+Vehicle information is scattered: a policy PDF in an email, the registration card in the glovebox, service dates in a notebook. People miss insurance renewals and oil changes. VehiBot keeps all of it in one chat, answers questions like *"¿cuándo vence mi seguro?"* and messages you before something is due.
+
+## Architecture
+
+```
+Telegram ──► API Gateway (HTTP API) ──► webhook λ ──► SQS ──► engine λ ──► Bedrock (Converse + tools)
+                 │   POST /webhook                               │
+                 │   POST /chat  ◄── web chat (React, S3+CloudFront)  └──► use cases ──► DynamoDB (single table)
+                 │   GET  /health   (public, no auth)                                  └──► KMS (field encryption)
+EventBridge Scheduler ──► reminders λ ──► GSI1 (due dates) ──► Telegram sendMessage
+```
+
+- **Clean Architecture:** `interfaces → application → domain`; `infrastructure` implements the ports. Enforced by `tests/unit/test_architecture.py`.
+- **The model never touches the database.** It can only call tools, which are use cases; the owner id comes from the authenticated message.
+- **Field-level encryption** (KMS envelope, AES-GCM) for plates, VIN, policy and registration numbers. Tools return placeholders such as `{{PLACA:veh1}}`; decrypted values never enter a prompt or a log.
+- **Region:** `us-east-2`. One least-privilege role per function, all under the `vehibot-boundary` permissions boundary.
+
+### Endpoints
+
+| Method | Path | Auth | Purpose | Since |
+|---|---|---|---|---|
+| GET | `/health` | none | Liveness: `{"status":"ok","statusCode":200,"message":"VehiBot service is healthy","timestamp":"<UTC ISO-8601>"}` | Stage 0 |
+| POST | `/webhook` | Telegram secret token header | Telegram updates | Stage 2 |
+| POST | `/chat` | TBD | Web chat | Stage 5 |
+
+## Stack
+
+Python 3.12 · AWS SAM · Lambda (arm64) · API Gateway HTTP API · SQS · DynamoDB on-demand · KMS · EventBridge Scheduler · Bedrock (Nova / Claude Haiku) · S3 + CloudFront · SSM Parameter Store · CloudWatch · GitHub Actions with OIDC · React (Vite).
+
+## Repository layout
+
+```
+src/vehibot/
+  domain/          entities, value objects, pure rules (no AWS, no I/O)
+  application/     ports, use cases, tools (JSON schemas -> use cases)
+  infrastructure/  dynamodb, kms, bedrock, telegram
+  interfaces/      Lambda handlers (health, webhook, worker, web_chat, reminders)
+infra/bootstrap.yaml   one-time account bootstrap (OIDC, roles, boundary, CloudTrail, budget)
+template.yaml          workload stack (vehibot-dev / vehibot-prod)
+docs/                  architecture, data model, prerequisites, ADRs
+tests/{unit,integration}/
+```
+
+## Getting started
+
+1. Install the tools and get access: **[docs/prerequisites.md](docs/prerequisites.md)**.
+2. Install, lint and test:
+   ```bash
+   make install
+   make lint
+   make test
+   ```
+3. Deploy dev and call the health check (needs `aws login --profile vehibot`):
+   ```bash
+   make build
+   make deploy
+   curl "$(aws cloudformation describe-stacks --stack-name vehibot-dev --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue" --output text)"
+   ```
+
+`make deploy` only targets dev. Prod is deployed from GitHub Actions with approval from the other team member.
+
+## Progress
+
+| Stage | Scope | Done when | Status |
+|---|---|---|---|
+| 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` deploy · ⏳ Gerardo's deploy, SSM bot parameters |
+| 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | 🚧 next |
+| 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | ⏳ |
+| 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | ⏳ |
+| 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
+| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | ⏳ |
+
+## Security
+
+- Public repo: no secrets, ever. Bot tokens live in SSM SecureString; deploys use GitHub OIDC (no AWS keys).
+- Field-level encryption, audit item on every decrypt, no sensitive data in logs or LLM prompts.
+- `GET /health` is the only unauthenticated route; it reads no data and is throttled.
+
+## Team
+
+- **Francisco:** infrastructure, data, encryption, domain.
+- **Gerardo:** Telegram, AI engine, conversational experience, web chat.
+
+## License
+
+MIT

@@ -2,6 +2,13 @@
 
 AWS_ARGS := --profile vehibot --region us-east-2
 
+# The SAM installer on Windows only ships sam.cmd, which Git Bash does not resolve as `sam`.
+ifeq ($(OS),Windows_NT)
+SAM ?= sam.cmd
+else
+SAM ?= sam
+endif
+
 install:  ## Create .venv with Python 3.12 and all dev tools
 	uv sync
 
@@ -19,12 +26,13 @@ format:
 	uv run ruff check --fix .
 	uv run ruff format .
 
-build:
-	sam build
+build:  ## Runtime deps for Lambda come from uv.lock (src/requirements.txt is generated, keep it committed)
+	uv export --no-dev --no-emit-project --no-hashes --no-header --format requirements-txt -o src/requirements.txt
+	$(SAM) build
 
 deploy:  ## Deploys dev only; prod goes through GitHub Actions with approval
 	@ACCOUNT=$$(aws sts get-caller-identity $(AWS_ARGS) --query Account --output text) && \
-	sam deploy --config-env dev $(AWS_ARGS) \
+	$(SAM) deploy --config-env dev $(AWS_ARGS) \
 		--s3-bucket vehibot-artifacts-$$ACCOUNT \
 		--role-arn arn:aws:iam::$$ACCOUNT:role/vehibot-cfn-exec-role
 

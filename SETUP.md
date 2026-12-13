@@ -1,6 +1,6 @@
 # VehiBot: one-time setup
 
-Run once. Not loaded by Claude Code on every session. Replace `<gerardo-github-user>`, `<paco-github-user>`, `<account>` and `<token>`.
+Run once. Not loaded by Claude Code on every session. Tools and access every team member needs on their own machine are in [docs/prerequisites.md](docs/prerequisites.md). Replace `<gerardo-github-user>`, `<francisco-github-user>`, `<account>` and `<token>`.
 
 ## 1. Create the repo
 ```bash
@@ -22,7 +22,7 @@ git add . && git commit -m "chore: estructura Clean Architecture y docs" && git 
 
 ## 3. Collaborator and branch protection
 ```bash
-gh api -X PUT repos/<gerardo-github-user>/vehibot/collaborators/<paco-github-user> -f permission=push
+gh api -X PUT repos/<gerardo-github-user>/vehibot/collaborators/<francisco-github-user> -f permission=push
 gh api -X PUT repos/<gerardo-github-user>/vehibot/branches/main/protection --input - <<'JSON'
 {"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":false,"required_pull_request_reviews":{"required_approving_review_count":1},"restrictions":null}
 JSON
@@ -67,7 +67,7 @@ aws ssm put-parameter --name /vehibot/<env>/telegram/webhook-secret --type Secur
 - [ ] After the hackathon: turn off prod termination protection, `sam delete` both stacks, then remove the retained table, schedule KMS key deletion and remove the bootstrap stack
 
 ## Stages
-| Stage | Paco | Gerardo | Done when |
+| Stage | Francisco | Gerardo | Done when |
 |---|---|---|---|
 | 0 Kickoff | AWS project, Budget, Bedrock, bootstrap.yaml | Bot, repo, folders, CLAUDE.md, rules | Both `sam deploy` a hello world |
 | 1 Contracts | Domain entities and value objects | 11 tool schemas, system prompt | Ports reviewed in PR |
