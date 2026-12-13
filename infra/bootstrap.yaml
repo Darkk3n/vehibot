@@ -18,9 +18,17 @@ Parameters:
     Type: String
     Description: Address that receives budget alerts. Passed at deploy time, never committed.
     AllowedPattern: ".+@.+"
+  BudgetEmail2:
+    Type: String
+    Default: ""
+    Description: Optional second address for budget alerts. Leave empty for one recipient.
+    AllowedPattern: "^$|.+@.+"
   BudgetLimitUsd:
     Type: Number
     Default: 5
+
+Conditions:
+  HasBudgetEmail2: !Not [!Equals [!Ref BudgetEmail2, ""]]
 
 Resources:
   # ---------------------------------------------------------------- GitHub OIDC
@@ -584,13 +592,17 @@ Resources:
             ComparisonOperator: GREATER_THAN
             Threshold: 50
             ThresholdType: PERCENTAGE
-          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+            - !If [HasBudgetEmail2, { SubscriptionType: EMAIL, Address: !Ref BudgetEmail2 }, !Ref AWS::NoValue]
         - Notification:
             NotificationType: ACTUAL
             ComparisonOperator: GREATER_THAN
             Threshold: 100
             ThresholdType: PERCENTAGE
-          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+            - !If [HasBudgetEmail2, { SubscriptionType: EMAIL, Address: !Ref BudgetEmail2 }, !Ref AWS::NoValue]
 
 Outputs:
   GitHubDevRoleArn:
