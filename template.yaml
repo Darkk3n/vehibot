@@ -11,6 +11,13 @@ Parameters:
   OwnerTag:
     Type: String
     Default: vehibot-team
+  ModelId:
+    Type: String
+    Default: us.amazon.nova-2-lite-v1:0
+    AllowedPattern: "^us\\.[a-z0-9.-]+:[0-9]+$"
+    Description: >-
+      Bedrock cross-Region inference profile for the engine (us.<model id>). The engine role
+      may invoke only this profile and its base models in the Regions it routes to.
 
 Conditions:
   IsProd: !Equals [!Ref Env, prod]
@@ -298,11 +305,89 @@ Resources:
                 Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vehibot/${Env}/telegram/token
+              - Sid: ModelProfile
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+              - Sid: ModelThroughProfileOnly
+                # The `us.` profile routes to these Regions; base models only through it.
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/${Base}
+                    - Base: !Select [1, !Split ["us.", !Ref ModelId]]
+                  - !Sub
+                    - arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/${Base}
+                    - Base: !Select [1, !Split ["us.", !Ref ModelId]]
+                  - !Sub
+                    - arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/${Base}
+                    - Base: !Select [1, !Split ["us.", !Ref ModelId]]
+                Condition:
+                  StringEquals:
+                    bedrock:InferenceProfileArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
       Tags:
         - { Key: Project, Value: vehibot }
         - { Key: Env, Value: !Ref Env }
         - { Key: Owner, Value: !Ref OwnerTag }
         - { Key: ManagedBy, Value: sam }
+
+  # ------------------------------------------------------------ Functions
+  WebhookFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: WebhookLogGroup
+    Metadata:
+      BuildMethod: python-uv
+    Properties:
+      FunctionName: !Sub vehibot-${Env}-webhook
+      Description: POST /webhook from Telegram. Checks the secret, dedupes, enqueues.
+      CodeUri: src/
+      Handler: vehibot.interfaces.webhook.handler
+      Role: !GetAtt WebhookRole.Arn
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          QUEUE_URL: !Ref UpdatesQueue
+          WEBHOOK_SECRET_PARAM: !Sub /vehibot/${Env}/telegram/webhook-secret
+      Events:
+        Webhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /webhook
+
+  # Timeout 30 is tied to the queue's VisibilityTimeout (180 = 6x); change both together.
+  # The account's concurrency limit (10) leaves nothing to reserve, so the queue trigger's
+  # MaximumConcurrency caps the engine instead (dev 2, prod 5).
+  MotorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: MotorLogGroup
+    Metadata:
+      BuildMethod: python-uv
+    Properties:
+      FunctionName: !Sub vehibot-${Env}-motor
+      Description: Engine worker. Answers Telegram messages from the updates queue.
+      CodeUri: src/
+      Handler: vehibot.interfaces.motor.handler
+      Role: !GetAtt MotorRole.Arn
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          BOT_TOKEN_PARAM: !Sub /vehibot/${Env}/telegram/token
+          MODEL_ID: !Ref ModelId
+      Events:
+        Updates:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt UpdatesQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: !If [IsProd, 5, 2]
 
 Outputs:
   TableName:
@@ -313,5 +398,7 @@ Outputs:
     Value: !Ref UpdatesDeadLetterQueue
   ApiUrl:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  WebhookUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/webhook
   HealthUrl:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/health

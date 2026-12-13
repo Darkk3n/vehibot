@@ -20,6 +20,7 @@ AUDIT_ATTRIBUTES = frozenset(
 )
 KEY_ATTRIBUTES = frozenset({"PK", "SK"})
 DELETED_AT = "deletedAt"
+TTL_ATTRIBUTE = "ttl"  # epoch seconds; the table's TimeToLiveSpecification
 GSI1 = "GSI1"
 
 
@@ -102,14 +103,35 @@ class DynamoTable:
             request = {**request, "ExclusiveStartKey": last}
 
     # ----------------------------------------------------------------- writes
-    def create(self, key: Key, attributes: Mapping[str, object], ctx: RequestContext) -> int:
-        """Put a new item at version 1. Fails with AlreadyExistsError if the key is taken."""
+    def create(
+        self,
+        key: Key,
+        attributes: Mapping[str, object],
+        ctx: RequestContext,
+        *,
+        replace_if: Mapping[str, object] | None = None,
+    ) -> int:
+        """Put a new item at version 1. Fails with AlreadyExistsError if the key is taken.
+
+        With `replace_if`, an existing item whose attributes all equal those values is replaced
+        instead (a fresh item at version 1). Used by the webhook dedupe, which can only put.
+        """
         self._check_attributes(attributes)
+        condition: dict[str, Any] = {"ConditionExpression": "attribute_not_exists(PK)"}
+        if replace_if:
+            names = {f"#r{i}": name for i, name in enumerate(replace_if)}
+            values = {f":r{i}": value for i, value in enumerate(replace_if.values())}
+            matches = " AND ".join(f"#r{i} = :r{i}" for i in range(len(replace_if)))
+            condition = {
+                "ConditionExpression": f"attribute_not_exists(PK) OR ({matches})",
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": to_item(values),
+            }
         try:
             self._client.put_item(
                 TableName=self._name,
                 Item=self._new_item(key, attributes, ctx, ctx.actor_label),
-                ConditionExpression="attribute_not_exists(PK)",
+                **condition,
             )
         except self._client.exceptions.ConditionalCheckFailedException:
             raise AlreadyExistsError("The item already exists") from None

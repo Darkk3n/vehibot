@@ -11,6 +11,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from vehibot.application.errors import ApplicationError
 from vehibot.application.placeholders import PlaceholderVault, redact, strip_placeholders
 from vehibot.application.ports.context import RequestContext
 from vehibot.application.ports.conversation import (
@@ -159,16 +160,29 @@ class Converse:
             messages.append(ChatMessage("user", tuple(results)))
 
         reply = reply or FALLBACK_REPLY
-        self._store.append(
-            request.conversation_id,
-            [
-                ChatTurn("user", redact(request.text, sensitive)),
-                # Placeholders are only valid within this request's vault; store a neutral
-                # marker so the model calls the tool again next time.
-                ChatTurn("assistant", strip_placeholders(redact(reply, sensitive))),
-            ],
-            ctx,
-        )
+        try:
+            self._store.append(
+                request.conversation_id,
+                [
+                    ChatTurn("user", redact(request.text, sensitive)),
+                    # Placeholders are only valid within this request's vault; store a neutral
+                    # marker so the model calls the tool again next time.
+                    ChatTurn("assistant", strip_placeholders(redact(reply, sensitive))),
+                ],
+                ctx,
+            )
+        except ApplicationError as exc:
+            # Tools may already have saved data: losing context must not turn the reply into
+            # an error (two quick messages in one chat can race on the context item).
+            self._logger.warning(
+                "context not saved",
+                action="converse",
+                userId=str(owner_id) if owner_id else None,
+                source=ctx.source.value,
+                requestId=ctx.request_id,
+                updateId=ctx.update_id,
+                errorType=type(exc).__name__,
+            )
         final = vault.reveal_in(reply, self._cipher, ctx, REVEAL_PURPOSE)
         self._logger.info(
             "converse",

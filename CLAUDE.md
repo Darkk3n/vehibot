@@ -15,7 +15,7 @@ Out: full frontend or mobile app, images/voice, REPUVE/insurer/workshop integrat
 ## Stack
 - Python 3.12, boto3, AWS SAM. Region `us-east-2` (fixed by the AWS project; regional resources are denied elsewhere). Bedrock may use `us.` cross-region inference profiles.
 - Lambda (arm64, no VPC), API Gateway HTTP API, SQS, DynamoDB on-demand (single table `vehibot`), KMS, EventBridge Scheduler, S3 + CloudFront, SSM Parameter Store, CloudWatch.
-- Bedrock Converse API with tool use. Lightest model (Nova Micro/Lite or Claude Haiku), `maxTokens` 400.
+- Bedrock Converse API with tool use. Model: Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`, template parameter `ModelId`), `maxTokens` 400. Nova Micro/Lite leaked reasoning tags and invented data in tests.
 - Web: React (Vite), a single chat view.
 
 ## Commands
@@ -84,7 +84,7 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
 
 ## Environments and deployment
 - `Env` = `dev` | `prod` in all names, SSM paths (`/vehibot/${Env}/...`) and tags. `samconfig.toml` has `[dev]` and `[prod]`, no secrets.
-- dev (`vehibot-dev`): auto-deploys on merge to `main`; test bot; LOG_LEVEL DEBUG; engine concurrency 2.
+- dev (`vehibot-dev`): auto-deploys on merge to `main`; test bot; LOG_LEVEL DEBUG; engine concurrency 2 (SQS `MaximumConcurrency`; the account limit of 10 leaves nothing to reserve).
 - prod (`vehibot-prod`): manual or `v*` tag through the GitHub `production` environment, approved by the other person; demo bot; LOG_LEVEL INFO; concurrency 5.
 - prod uses a reviewed change set, `AutoPublishAlias: live`, `Canary10Percent5Minutes` with alarm rollback, stack termination protection, and `DeletionPolicy: Retain` on the table and KMS key.
 - Check CloudFormation drift before each prod deploy.

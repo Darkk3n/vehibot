@@ -49,7 +49,7 @@ Pure Python in `src/vehibot/domain` (no AWS, no I/O, no logging). Key design: [d
 
 ## Stack
 
-Python 3.12 · AWS SAM · Lambda (arm64) · API Gateway HTTP API · SQS · DynamoDB on-demand · KMS · EventBridge Scheduler · Bedrock (Nova / Claude Haiku) · S3 + CloudFront · SSM Parameter Store · CloudWatch · GitHub Actions with OIDC · React (Vite).
+Python 3.12 · AWS SAM · Lambda (arm64) · API Gateway HTTP API · SQS · DynamoDB on-demand · KMS · EventBridge Scheduler · Bedrock (Nova 2 Lite) · S3 + CloudFront · SSM Parameter Store · CloudWatch · GitHub Actions with OIDC · React (Vite).
 
 ## Repository layout
 
@@ -90,7 +90,7 @@ Web chat: `cd web && npm install`, then `make web`. Without `VITE_API_URL` (see 
 |---|---|---|---|
 | 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` live in dev, both deploys, Telegram bots and SSM parameters |
 | 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | ✅ domain, maintenance rules, ports, data model, tool schemas, system prompt, engine loop, Bedrock and Telegram clients |
-| 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | 🚧 table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · ⏳ webhook, dedupe, SQS publish, echo (Gerardo) |
+| 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | 🚧 table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · 🚧 `POST /webhook` (secret check, dedupe, enqueue), engine worker on the queue, conversation store, Nova 2 Lite grant (Gerardo) |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | 🚧 use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · ⏳ encryption |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
 | 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold (demo mode until `/chat` exists) |

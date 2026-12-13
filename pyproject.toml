@@ -55,6 +55,11 @@ strict = true
 mypy_path = "src"
 packages = ["vehibot"]
 
+[[tool.mypy.overrides]]
+# boto3/botocore ship no type hints; adapters take clients as Any and tests use fakes.
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
