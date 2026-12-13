@@ -30,7 +30,8 @@ build:  ## Runtime deps for Lambda come from uv.lock (src/requirements.txt is ge
 	uv export --no-dev --no-emit-project --no-hashes --no-header --format requirements-txt -o src/requirements.txt
 	$(SAM) build
 
-deploy:  ## Deploys dev only; prod goes through GitHub Actions with approval
+# Always build first: without .aws-sam/build, sam deploy uploads raw src/ with no dependencies.
+deploy: build  ## Deploys dev only; prod goes through GitHub Actions with approval
 	@ACCOUNT=$$(aws sts get-caller-identity $(AWS_ARGS) --query Account --output text) && \
 	$(SAM) deploy --config-env dev $(AWS_ARGS) \
 		--s3-bucket vehibot-artifacts-$$ACCOUNT \
