@@ -13,14 +13,14 @@ In: owner registration, vehicles, insurance policy and registration card, events
 Out: full frontend or mobile app, images/voice, REPUVE/insurer/workshop integrations, WhatsApp. Do not add these.
 
 ## Stack
-- Python 3.12, boto3, AWS SAM. Region `us-east-1`.
+- Python 3.12, boto3, AWS SAM. Region `us-east-2` (fixed by the AWS project; regional resources are denied elsewhere). Bedrock may use `us.` cross-region inference profiles.
 - Lambda (arm64, no VPC), API Gateway HTTP API, SQS, DynamoDB on-demand (single table `vehibot`), KMS, EventBridge Scheduler, S3 + CloudFront, SSM Parameter Store, CloudWatch.
 - Bedrock Converse API with tool use. Lightest model (Nova Micro/Lite or Claude Haiku), `maxTokens` 400.
 - Web: React (Vite), a single chat view.
 
 ## Commands
 `make test` · `make lint` · `make build` · `make deploy` · `make web` · `sam build` · `sam deploy --config-env dev`
-Local access uses `aws sso login` (temporary credentials).
+Local access uses `aws login --profile vehibot` (temporary credentials; AWS "projects" experience, no Identity Center). Always pass `--profile vehibot`.
 
 ## Layout
 ```
