@@ -57,7 +57,8 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
 
 ## IAM and infrastructure
 - All resources, roles, permissions, alarms and tags are defined in `template.yaml` (bootstrap items in `infra/bootstrap.yaml`) and change only by PR. Never create or edit them in the console.
-- One least-privilege role per function: `vehibot-${Env}-{webhook,motor,webchat,reminders,scheduler}-role`.
+- One least-privilege role per function: `vehibot-${Env}-{health,webhook,motor,webchat,reminders,scheduler}-role`.
+  - health: write its own log group only. No data, secrets, KMS or Bedrock.
   - webhook: send to SQS, put idempotency item, read webhook secret. No table reads, KMS or Bedrock.
   - motor: consume SQS, Get/Put/Update/Query, KMS on the field key (context `app=vehibot`), invoke the chosen model, read bot token. No Delete or Scan.
   - webchat: as motor, without SQS or Telegram token.
@@ -124,6 +125,7 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
 
 ## Workflow
 - One branch per task (`feat/03-cifrado-sobre`); the other person reviews the PR before merging to `main`.
+- Audit before every commit and before opening or updating a PR: run the `/code-review` skill on the diff. Also run `/security-review` when the change touches IAM, `template.yaml`, `infra/`, encryption, auth, logging or handlers. Fix the findings, or explain in the PR why one is not fixed. `make lint` and `make test` must pass too. The human reviewer still approves the PR; the audit doesn't replace that.
 - If behind schedule, cut stage 4 scope (spending summary, km estimation), never encryption.
 
 ## References

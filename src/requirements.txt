@@ -1,0 +1,23 @@
+aws-lambda-powertools==3.41.0
+    # via vehibot
+boto3==1.44.23
+    # via vehibot
+botocore==1.44.23
+    # via
+    #   boto3
+    #   s3transfer
+jmespath==1.1.0
+    # via
+    #   aws-lambda-powertools
+    #   boto3
+    #   botocore
+python-dateutil==2.9.0.post0
+    # via botocore
+s3transfer==0.19.3
+    # via boto3
+six==1.17.0
+    # via python-dateutil
+typing-extensions==4.16.0
+    # via aws-lambda-powertools
+urllib3==2.8.0
+    # via botocore

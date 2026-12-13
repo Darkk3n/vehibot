@@ -26,7 +26,8 @@ format:
 	uv run ruff check --fix .
 	uv run ruff format .
 
-build:
+build:  ## Runtime deps for Lambda come from uv.lock (src/requirements.txt is generated, keep it committed)
+	uv export --no-dev --no-emit-project --no-hashes --no-header --format requirements-txt -o src/requirements.txt
 	$(SAM) build
 
 deploy:  ## Deploys dev only; prod goes through GitHub Actions with approval

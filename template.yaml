@@ -12,6 +12,9 @@ Parameters:
     Type: String
     Default: vehibot-team
 
+Conditions:
+  IsProd: !Equals [!Ref Env, prod]
+
 Globals:
   Function:
     Runtime: python3.12
@@ -22,6 +25,8 @@ Globals:
     Environment:
       Variables:
         ENV: !Ref Env
+        POWERTOOLS_SERVICE_NAME: vehibot
+        LOG_LEVEL: !If [IsProd, INFO, DEBUG]
     Tags:
       Project: vehibot
       Env: !Ref Env
@@ -87,6 +92,9 @@ Resources:
   HealthFunction:
     Type: AWS::Serverless::Function
     DependsOn: HealthLogGroup
+    Metadata:
+      # Installs src/requirements.txt (exported from uv.lock) with uv: no pip needed.
+      BuildMethod: python-uv
     Properties:
       FunctionName: !Sub vehibot-${Env}-health
       Description: Public liveness check, no authentication and no data access.

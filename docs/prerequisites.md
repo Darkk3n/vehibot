@@ -14,7 +14,7 @@ The commands assume the repo root as the working directory. Windows examples use
 | uv | ≥ 0.5 | `winget install --id astral-sh.uv -e` (or `irm https://astral.sh/uv/install.ps1 \| iex`) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `uv --version` |
 | Python 3.12 (managed by uv) | 3.12.x | `uv python install 3.12` | same | `uv run python --version` |
 | AWS CLI v2 (needs `aws login`) | ≥ 2.32 | `winget install --id Amazon.AWSCLI -e` (or `irm 'https://awscli.amazonaws.com/v2/install.ps1' \| iex`) | [official installer](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) | `aws --version` |
-| AWS SAM CLI | ≥ 1.130 | `winget install --id Amazon.SAM-CLI -e` | `brew install aws-sam-cli` | `sam --version` |
+| AWS SAM CLI | ≥ 1.175 (builds with `BuildMethod: python-uv`) | `winget install --id Amazon.SAM-CLI -e` | `brew install aws-sam-cli` | `sam --version` |
 | GNU make | ≥ 4 | `winget install --id ezwinports.make -e` | preinstalled / `xcode-select --install` | `make --version` |
 | Node.js + npm (web chat, stage 5) | 20 LTS+ | `winget install --id OpenJS.NodeJS.LTS -e` | `brew install node` | `node --version` |
 

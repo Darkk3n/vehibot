@@ -38,5 +38,19 @@ jobs:
           uv run cfn-lint --regions us-east-2 -- infra/*.yaml
           if [ -s template.yaml ]; then uv run cfn-lint --regions us-east-2 -- template.yaml; fi
 
-      # Still to add once template.yaml exists: sam validate --lint, cfn-guard,
-      # and IAM Access Analyzer through the AWS_CI_ROLE_ARN role (needs id-token: write).
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: SAM validate
+        env:
+          AWS_DEFAULT_REGION: us-east-2
+        run: sam validate --lint --region us-east-2
+
+      - name: Lambda requirements match uv.lock
+        run: |
+          uv export --no-dev --no-emit-project --no-hashes --no-header --format requirements-txt -o src/requirements.txt
+          git diff --exit-code -- src/requirements.txt
+
+      # Still to add in Stage 2: cfn-guard, and IAM Access Analyzer through the
+      # AWS_CI_ROLE_ARN role (needs id-token: write).
