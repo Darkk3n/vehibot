@@ -1,5 +1,7 @@
 # VehiBot
 
+[![CI](https://github.com/Darkk3n/vehibot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Darkk3n/vehibot/actions/workflows/ci.yml?query=branch%3Amain)
+
 **Tu copiloto vehicular en Telegram.** Registra y consulta en lenguaje natural todo sobre tus vehículos: datos, póliza, tarjeta de circulación, servicios y vencimientos, con recordatorios automáticos.
 
 *Telegram bot (plus a minimal web chat) that records and answers, in natural language, everything about your vehicles. 100% serverless on AWS.*
@@ -111,7 +113,7 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 | 0 Kickoff | AWS project, budget, bootstrap, repo, tooling, CI, `GET /health` | Both `sam deploy` a hello world | ✅ bootstrap, tooling, CI, prerequisites, `/health` live in dev, both deploys, Telegram bots and SSM parameters |
 | 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | ✅ domain, maintenance rules, ports, data model, tool schemas, system prompt, engine loop, Bedrock and Telegram clients |
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | 🚧 table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · 🚧 `POST /webhook` (secret check, dedupe, enqueue), engine worker on the queue, conversation store, Nova 2 Lite grant (Gerardo) |
-| 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | 🚧 use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · ⏳ encryption |
+| 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | 🚧 use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · 🚧 field key, KMS envelope cipher with cached data keys, audit entry on every reveal, wired into the engine (Francisco) |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
 | 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold (demo mode until `/chat` exists) · 🚧 deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks (canary still to add) |
 
