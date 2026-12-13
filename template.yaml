@@ -2,7 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
   VehiBot workload stack (vehibot-dev / vehibot-prod). HTTP API with public GET /health,
-  the single data table, the updates queue with its DLQ, and the webhook and engine roles.
+  the single data table, the updates queue with its DLQ, the field encryption key, and the
+  webhook and engine roles.
 
 Parameters:
   Env:
@@ -269,7 +270,8 @@ Resources:
         - { Key: Owner, Value: !Ref OwnerTag }
         - { Key: ManagedBy, Value: sam }
 
-  # KMS (field key) and Bedrock grants join this role in Stage 3.
+  # The field-key grant is MotorFieldKeyPolicy below (the key policy names this role, so the
+  # grant can't live inline without a dependency cycle).
   MotorRole:
     Type: AWS::IAM::Role
     Properties:
@@ -332,6 +334,100 @@ Resources:
         - { Key: Owner, Value: !Ref OwnerTag }
         - { Key: ManagedBy, Value: sam }
 
+  # ------------------------------------------------------------- Field key
+  # Envelope encryption of plates, VIN, policy and registration numbers (docs/data-model.md).
+  # Only the engine role (and the web chat role, when it exists) may use it, and only with
+  # context app=vehibot. People can manage the key but never encrypt or decrypt with it.
+  # Retained like the table: deleting the key would make retained data unreadable.
+  FieldKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub VehiBot ${Env} field encryption key (plates, VIN, policy and registration numbers)
+      KeySpec: SYMMETRIC_DEFAULT
+      KeyUsage: ENCRYPT_DECRYPT
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: StackManagesKey
+            # The CloudFormation exec role: the same admin actions its IAM policy allows.
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/vehibot-cfn-exec-role
+            Action:
+              - kms:CreateAlias
+              - kms:UpdateAlias
+              - kms:DeleteAlias
+              - kms:DescribeKey
+              - kms:GetKeyPolicy
+              - kms:PutKeyPolicy
+              - kms:GetKeyRotationStatus
+              - kms:EnableKeyRotation
+              - kms:EnableKey
+              - kms:DisableKey
+              - kms:ListResourceTags
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:UpdateKeyDescription
+              - kms:ScheduleKeyDeletion
+            Resource: "*"
+          - Sid: AccountAdminsNoCrypto
+            # IAM principals of this project may inspect, rotate and schedule deletion.
+            # No encrypt/decrypt and no key policy changes outside the stack.
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action:
+              - kms:DescribeKey
+              - kms:GetKeyPolicy
+              - kms:GetKeyRotationStatus
+              - kms:ListKeyRotations
+              - kms:ListResourceTags
+              - kms:EnableKeyRotation
+              - kms:RotateKeyOnDemand
+              - kms:ScheduleKeyDeletion
+              - kms:CancelKeyDeletion
+            Resource: "*"
+          - Sid: FieldCrypto
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt MotorRole.Arn
+            Action: [kms:GenerateDataKey, kms:Decrypt]
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:EncryptionContext:app: vehibot
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  FieldKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/vehibot-${Env}-field
+      TargetKeyId: !Ref FieldKey
+
+  MotorFieldKeyPolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !Ref MotorRole
+      PolicyName: field-key
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: FieldKey
+            Effect: Allow
+            Action: [kms:GenerateDataKey, kms:Decrypt]
+            Resource: !GetAtt FieldKey.Arn
+            Condition:
+              StringEquals:
+                kms:EncryptionContext:app: vehibot
+
   # ------------------------------------------------------------ Functions
   WebhookFunction:
     Type: AWS::Serverless::Function
@@ -363,7 +459,7 @@ Resources:
   # MaximumConcurrency caps the engine instead (dev 2, prod 5).
   MotorFunction:
     Type: AWS::Serverless::Function
-    DependsOn: MotorLogGroup
+    DependsOn: [MotorLogGroup, MotorFieldKeyPolicy]
     Metadata:
       BuildMethod: python-uv
     Properties:
@@ -379,6 +475,7 @@ Resources:
           TABLE_NAME: !Ref Table
           BOT_TOKEN_PARAM: !Sub /vehibot/${Env}/telegram/token
           MODEL_ID: !Ref ModelId
+          FIELD_KEY_ARN: !GetAtt FieldKey.Arn
       Events:
         Updates:
           Type: SQS

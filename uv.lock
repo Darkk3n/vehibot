@@ -683,6 +683,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aws-lambda-powertools" },
     { name = "boto3" },
+    { name = "cryptography" },
     { name = "tzdata" },
 ]
 
@@ -699,6 +700,7 @@ dev = [
 requires-dist = [
     { name = "aws-lambda-powertools", specifier = ">=3.0" },
     { name = "boto3", specifier = ">=1.35" },
+    { name = "cryptography", specifier = ">=51.0.1" },
     { name = "tzdata", specifier = ">=2026.6" },
 ]
 

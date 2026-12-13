@@ -13,7 +13,6 @@ from aws_lambda_powertools import Logger
 from aws_lambda_powertools.utilities import parameters
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
-from vehibot.application.errors import ApplicationError
 from vehibot.application.ports.context import RequestContext
 from vehibot.application.ports.security import FieldCipher
 from vehibot.application.tools.registry import ToolRegistry
@@ -24,10 +23,9 @@ from vehibot.application.use_cases.handle_telegram_message import (
     TelegramMessage,
 )
 from vehibot.domain.value_objects.enums import Source
-from vehibot.domain.value_objects.ids import UserId
-from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
 from vehibot.infrastructure.bedrock.client import DEFAULT_MODEL_ID, BedrockLlmClient
 from vehibot.infrastructure.dynamodb import (
+    DynamoAuditLog,
     DynamoDocumentRepository,
     DynamoEventRepository,
     DynamoOwnerRepository,
@@ -37,6 +35,7 @@ from vehibot.infrastructure.dynamodb import (
 )
 from vehibot.infrastructure.dynamodb.conversation import DynamoConversationStore
 from vehibot.infrastructure.dynamodb.dedupe import EngineClaim
+from vehibot.infrastructure.kms.field_cipher import KmsFieldCipher
 from vehibot.infrastructure.logging import PowertoolsAppLogger
 from vehibot.infrastructure.system import SystemClock, UlidGenerator
 from vehibot.infrastructure.telegram.client import TelegramChannel
@@ -45,9 +44,6 @@ from vehibot.infrastructure.telegram.updates import from_queue_body
 logger = Logger(service="vehibot")
 
 Handle = Callable[[TelegramMessage, RequestContext], None]
-CIPHER_NOT_READY = (
-    "Todavía no puedo guardar placas, VIN ni números de póliza. Registra los demás datos."
-)
 
 
 class MotorApp:
@@ -75,19 +71,6 @@ class MotorApp:
         return {"batchItemFailures": []}
 
 
-class _CipherNotReady:
-    """Stand-in until the KMS field cipher lands (Stage 3). Refusing to seal means a plate,
-    VIN or policy number is never stored in clear; the tool reports the error to the model."""
-
-    def seal(self, plaintext: str, field: SensitiveField, owner_id: UserId) -> SealedValue:
-        raise ApplicationError(CIPHER_NOT_READY)
-
-    def reveal(
-        self, sealed: SealedValue, owner_id: UserId, ctx: RequestContext, purpose: str
-    ) -> str:
-        raise ApplicationError(CIPHER_NOT_READY)
-
-
 _app: MotorApp | None = None
 
 
@@ -95,8 +78,14 @@ def _build() -> MotorApp:
     clock = SystemClock()
     table = DynamoTable(boto3.client("dynamodb"), os.environ["TABLE_NAME"], clock)
     owners = DynamoOwnerRepository(table)
-    cipher: FieldCipher = _CipherNotReady()
+    ids = UlidGenerator()
     app_logger = PowertoolsAppLogger(logger)
+    cipher: FieldCipher = KmsFieldCipher(
+        boto3.client("kms"),
+        os.environ["FIELD_KEY_ARN"],
+        DynamoAuditLog(table, clock, ids),
+        app_logger,
+    )
     tools = ChatTools(
         owners,
         DynamoVehicleRepository(table),
@@ -104,7 +93,7 @@ def _build() -> MotorApp:
         DynamoEventRepository(table),
         DynamoPlanRepository(table),
         cipher,
-        UlidGenerator(),
+        ids,
         clock,
     )
     engine = Converse(

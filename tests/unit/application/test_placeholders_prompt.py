@@ -2,6 +2,7 @@ from datetime import date
 
 from app_fakes import CTX, OWNER, FakeCipher
 
+from vehibot.application.errors import ApplicationError
 from vehibot.application.formatting import format_date, format_km, format_long_date
 from vehibot.application.placeholders import (
     REDACTED,
@@ -10,7 +11,9 @@ from vehibot.application.placeholders import (
     redact,
     strip_placeholders,
 )
+from vehibot.application.ports.context import RequestContext
 from vehibot.application.prompts import build_system_prompt
+from vehibot.domain.value_objects.ids import UserId
 from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
 
 
@@ -35,6 +38,23 @@ def test_reveal_swaps_known_audits_once_and_blanks_unknown() -> None:
     out = vault.reveal_in(text, cipher, CTX, "reply")
     assert out == f"Tu placa es ABC123D. Repito: ABC123D. Otra: {UNAVAILABLE}"
     assert cipher.reveals == [("plate", OWNER, "reply")]
+
+
+class _BrokenCipher(FakeCipher):
+    def reveal(
+        self, sealed: SealedValue, owner_id: UserId, ctx: RequestContext, purpose: str
+    ) -> str:
+        if sealed.kind is SensitiveField.PLATE:
+            raise ApplicationError("unreadable")
+        return super().reveal(sealed, owner_id, ctx, purpose)
+
+
+def test_unreadable_value_does_not_lose_the_rest_of_the_reply() -> None:
+    vault = PlaceholderVault()
+    plate = vault.hold(sealed(SensitiveField.PLATE, "ABC123D"), OWNER)
+    policy = vault.hold(sealed(SensitiveField.POLICY_NUMBER, "POL-1"), OWNER)
+    out = vault.reveal_in(f"{plate} / {policy}", _BrokenCipher(), CTX, "reply")
+    assert out == f"{UNAVAILABLE} / POL-1"
 
 
 def test_strip_and_redact() -> None:

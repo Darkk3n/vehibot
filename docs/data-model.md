@@ -69,6 +69,23 @@ Encrypted per field with KMS envelope encryption (AES-GCM, cached data keys, enc
 
 In code, these values travel as `SealedValue` (ciphertext only; its `repr` is redacted). Use cases seal through the `FieldCipher` port. Revealing a value happens only right before sending a message to its owner, and every reveal writes an audit entry. Tools hand the model placeholders such as `{{PLACA:veh1}}`, never decrypted values.
 
+### Ciphertext format (Stage 3)
+
+`KmsFieldCipher` (`infrastructure/kms/field_cipher.py`) asks KMS for an AES-256 data key with the encryption context `{app: vehibot, field: <field>, owner: <userId>}`, encrypts locally with AES-GCM and stores:
+
+```
+version (1 byte, = 1) | length of encrypted data key (2 bytes, big-endian) | encrypted data key | nonce (12 bytes) | ciphertext + GCM tag (16 bytes)
+```
+
+- The same context is the GCM associated data, so a value can't be revealed for another owner or as another field, even while its data key is cached.
+- Data keys are cached per Lambda container, per field and owner, for 5 minutes or 1,000 uses (decrypted keys likewise, by encrypted key). Every seal uses a fresh random nonce.
+- `reveal` writes the audit entry **before** calling KMS, so a decrypt never happens without its record. If the audit write fails, nothing is decrypted.
+- The field key (`alias/vehibot-${Env}-field`) has rotation on and is retained on stack delete. Its key policy lets only the engine role call `GenerateDataKey`/`Decrypt` (context `app=vehibot`); project admins can inspect, rotate and schedule deletion, but not decrypt.
+
+### Audit entries
+
+`DynamoAuditLog` writes `USER#<userId>` / `AUDIT#<isoTimestamp>#<ulid>` with `entity = audit`, `action` (`reveal`), `userId`, `details` (`field`, `purpose`) and `ttl` (90 days). The table adds `source`, `requestId`, `createdBy` and the other common attributes. Audit entries never hold a decrypted value.
+
 ## Domain types (Stage 1)
 
 | Type | Module | Notes |
