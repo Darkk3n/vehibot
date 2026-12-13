@@ -24,6 +24,15 @@ function formatted(text: string): ReactNode[] {
   });
 }
 
+// Codes from /web are 8 Crockford base32 characters shown as XXXX-XXXX. The server
+// normalizes them (case, hyphen, I/L/O typos); here we only tidy what the user types.
+const CODE_LENGTH = 8;
+
+function tidyCode(raw: string): string {
+  const chars = raw.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, CODE_LENGTH);
+  return chars.length > 4 ? `${chars.slice(0, 4)}-${chars.slice(4)}` : chars;
+}
+
 function Login({ onToken }: { onToken: (token: string) => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -50,18 +59,21 @@ function Login({ onToken }: { onToken: (token: string) => void }) {
     <form className="login" onSubmit={submit}>
       <h2>Entra con tu código</h2>
       <p>
-        Escríbele <code>/web</code> a VehiBot en Telegram y te dará un código de 6 dígitos.
+        Escríbele <code>/web</code> a VehiBot en Telegram y te dará un código de 8 caracteres,
+        como <code>K7QM-29XD</code>.
       </p>
       <input
-        inputMode="numeric"
+        inputMode="text"
         autoComplete="one-time-code"
-        maxLength={6}
-        placeholder="123456"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+        placeholder="XXXX-XXXX"
         value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+        onChange={(e) => setCode(tidyCode(e.target.value))}
         aria-label="Código de acceso"
       />
-      <button type="submit" disabled={busy || (!DEMO && code.length !== 6)}>
+      <button type="submit" disabled={busy || (!DEMO && code.replace("-", "").length !== CODE_LENGTH)}>
         {busy ? "Entrando…" : DEMO ? "Entrar (demo)" : "Entrar"}
       </button>
       {error && <p className="error">{error}</p>}
@@ -75,7 +87,11 @@ function Chat({ token, onExpired }: { token: string; onExpired: () => void }) {
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
+  // Braces matter: scrollIntoView returns a Promise in recent browsers, and an effect may
+  // only return a cleanup function.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, busy]);
 
   async function send(text: string) {
     const message = text.trim();
