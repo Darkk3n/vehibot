@@ -35,8 +35,8 @@ FALLBACK_REPLY = "Perdón, no pude completar eso. ¿Me lo puedes decir de otra f
 TOO_LONG_REPLY = "Tu mensaje es muy largo. ¿Me lo puedes resumir?"
 TEXT_ONLY_REPLY = "Por ahora solo entiendo mensajes de texto."
 LAST_ROUND_NOTE = (
-    "\n- Ya no puedes usar más herramientas en este mensaje. Responde ahora con lo que ya "
-    "hiciste y lo que falta."
+    "\n- You can't use more tools for this message. Reply now with what you already did "
+    "and what is still missing."
 )
 REVEAL_PURPOSE = "reply"
 

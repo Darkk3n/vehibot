@@ -64,5 +64,5 @@ def test_prompt_has_today_rules_and_registration_state() -> None:
     assert "{{PLACA:1}}" in unregistered
     assert "registrar_usuario" in unregistered
     registered = build_system_prompt(date(2026, 12, 12), "Gera {x}")
-    assert "se llama Gera {x}" in registered
+    assert "The user's name is Gera {x}" in registered
     assert "registrar_usuario" not in registered
