@@ -8,6 +8,7 @@ is about to be sent, so every reveal goes through `FieldCipher` (and its audit e
 import re
 from dataclasses import dataclass
 
+from vehibot.application.errors import ApplicationError
 from vehibot.application.ports.context import RequestContext
 from vehibot.application.ports.security import FieldCipher
 from vehibot.domain.value_objects.ids import UserId
@@ -63,7 +64,11 @@ class PlaceholderVault:
             if held is None:
                 return UNAVAILABLE
             if token not in revealed:
-                revealed[token] = cipher.reveal(held.sealed, held.owner_id, ctx, purpose)
+                try:
+                    revealed[token] = cipher.reveal(held.sealed, held.owner_id, ctx, purpose)
+                except ApplicationError:
+                    # One unreadable value must not cost the user the rest of the reply.
+                    revealed[token] = UNAVAILABLE
             return revealed[token]
 
         return _TOKEN.sub(swap, text)
