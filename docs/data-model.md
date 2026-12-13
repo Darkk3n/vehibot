@@ -37,7 +37,23 @@ Filled in by the repository on every write, never by a use case:
 | `version` | Integer, starts at 1. Every update has the condition `version = :expected`; on mismatch the repository raises `VersionConflictError` |
 | `source` | `telegram` \| `web` \| `scheduler` |
 | `requestId` | Lambda/API request id that made the write |
-| `deletedAt` | Set on soft delete. There are no physical deletes; reads skip items with `deletedAt` |
+| `deletedAt` | Set on soft delete. There are no physical deletes; reads skip items with `deletedAt`. Soft delete also removes `GSI1PK`/`GSI1SK` |
+
+`DynamoTable` (`infrastructure/dynamodb/table.py`) is the only code that writes these; a repository that passes one of them, or `PK`/`SK`, raises. A failed update re-reads the item: missing or soft-deleted gives `NotFoundError`, otherwise `VersionConflictError`.
+
+## Entity attributes (Stage 2)
+
+Every item also has `entity` (`owner`, `channel_identity`, `vehicle`, `insurance_policy`, `registration_card`, `service_event`, `maintenance_plan`). Dates are ISO `YYYY-MM-DD` strings; an attribute with no value is left out, not stored as null. TTL items use the `ttl` attribute (epoch seconds).
+
+| Entity | Attributes |
+|---|---|
+| Owner | `displayName`, `timezone` |
+| Channel identity | `userId` |
+| Vehicle | `alias`, `aliasKey`, `make`, `model`, `year`, `odometerKm`, `odometerUpdatedOn`, `plate_ct`, `vin_ct`, `vin_last4` |
+| Insurance policy | `insurer`, `policy_number_ct`, `startsOn`, `expiresOn` |
+| Registration card | `registration_number_ct`, `issuedOn`, `expiresOn` |
+| Service event | `eventId`, `occurredOn`, `description`, `kind`, `odometerKm`, `costMxn` (number, 2 decimals) |
+| Maintenance plan | `kind`, `intervalKm`, `intervalMonths`, `lastDoneOn`, `lastDoneKm`, `lastNotifiedOn` (`ultimo_aviso`) |
 
 ## Sensitive fields
 

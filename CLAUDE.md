@@ -78,7 +78,7 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
   - Every IAM role is named `vehibot-${Env}-*` and has `PermissionsBoundary` set to `arn:aws:iam::${AWS::AccountId}:policy/vehibot-boundary`. Use `Globals.Function.PermissionsBoundary` and set it on explicit roles too.
   - The prod canary needs an explicit `DeploymentPreference.Role` (`vehibot-prod-codedeploy-role`, with the boundary); SAM's automatic role is rejected.
   - Names: functions `vehibot-${Env}-*`, queues `vehibot-${Env}-*`, table `vehibot-${Env}`, web bucket `vehibot-${Env}-*`, parameters `/vehibot/${Env}/*`, log groups `/aws/lambda/vehibot-*`.
-  - Every KMS call uses encryption context `app=vehibot` (the boundary denies anything else).
+  - Every KMS call uses encryption context `app=vehibot` (the boundary denies anything else). The one exception: SSM decrypting `/vehibot/*` SecureStrings (`kms:ViaService` ssm, context `PARAMETER_ARN`).
   - The field key's key policy grants encrypt/decrypt only to the motor and webchat roles, so human logins can't decrypt.
   - Bedrock: call `us.` inference profiles from us-east-2. Role policies list the exact profile and model ARNs.
 

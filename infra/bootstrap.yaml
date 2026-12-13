@@ -89,6 +89,17 @@ Resources:
             Condition:
               StringEquals:
                 kms:EncryptionContext:app: vehibot
+          - Sid: ParameterDecrypt
+            # The one KMS exception: SSM decrypting /vehibot/* SecureStrings (aws/ssm key)
+            # on the caller's behalf. Only through SSM, only for VehiBot parameters.
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+              StringLike:
+                kms:EncryptionContext:PARAMETER_ARN: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vehibot/*
           - Sid: Model
             Effect: Allow
             Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]

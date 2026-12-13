@@ -64,6 +64,7 @@ aws ssm put-parameter --name /vehibot/<env>/telegram/webhook-secret --type Secur
 - [ ] Reserved concurrency on the engine: 2 in dev, 5 in prod
 - [ ] 7-day log retention in the SAM template
 - [ ] Data key cache
+- [ ] The table is retained on stack delete in every env (fixed name `vehibot-<env>`): after `sam delete` on dev, run `aws dynamodb delete-table --table-name vehibot-dev --profile vehibot --region us-east-2` before redeploying
 - [ ] After the hackathon: turn off prod termination protection, `sam delete` both stacks, then remove the retained table, schedule KMS key deletion and remove the bootstrap stack
 
 ## Stages

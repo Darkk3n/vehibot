@@ -19,5 +19,7 @@ six==1.17.0
     # via python-dateutil
 typing-extensions==4.16.0
     # via aws-lambda-powertools
+tzdata==2026.6
+    # via vehibot
 urllib3==2.8.0
     # via botocore
