@@ -35,18 +35,19 @@ gh issue create --title "Cifrado de sobre con KMS" --milestone "3 Registro y con
 ```
 
 ## 5. AWS access and bootstrap
-- Set up IAM Identity Center with two permission sets. No IAM users or long-lived keys.
-  - `VehibotDeveloper`: full control in dev, read-only in prod, no reading Parameter Store values, no decrypting with the field key.
-  - `VehibotAdmin` (MFA): bootstrap only.
-- As `VehibotAdmin`, deploy `infra/bootstrap.yaml` once: OIDC provider, `vehibot-gha-dev`, `vehibot-gha-prod`, `vehibot-cfn-exec-role`, `vehibot-boundary`, CloudTrail (management events, encrypted S3, file validation, 90-day lifecycle).
+- The account uses AWS's "projects" experience (settings.aws.com): AWS manages the organization and its SCPs. Create a dedicated `vehibot` project; dev and prod are two stacks in it. Region is fixed by the project (`us-east-2`); regional resources are denied in other Regions. Identity Center is not available, and long-lived IAM keys are never used.
+- Invite the other person as a team member: AWS Settings → Projects → `vehibot` → Manage team. AWS manages team member permissions.
+- Log in locally with `aws login --profile vehibot --region us-east-2`.
+- Deploy `infra/bootstrap.yaml` once (stack `vehibot-bootstrap`, termination protection on): GitHub OIDC provider, `vehibot-gha-{dev,prod,ci}`, `vehibot-cfn-exec-role`, `vehibot-boundary`, SAM artifacts bucket, CloudTrail (management events, encrypted S3, file validation, 90-day lifecycle), USD 5 budget.
   - `vehibot-gha-dev` trusts `repo:<gerardo-github-user>/vehibot:ref:refs/heads/main`.
   - `vehibot-gha-prod` trusts `repo:<gerardo-github-user>/vehibot:environment:production`.
-- In GitHub, create the `production` environment with the other person as required reviewer.
+  - `vehibot-gha-ci` trusts pull requests and can only validate templates and policies.
+- In GitHub, create the `production` environment with both people as required reviewers, self-review blocked, no admin bypass, deploys only from `main` and `v*` tags.
 ```bash
 gh variable set AWS_DEV_ROLE_ARN --body "arn:aws:iam::<account>:role/vehibot-gha-dev"
-gh variable set AWS_PROD_ROLE_ARN --body "arn:aws:iam::<account>:role/vehibot-gha-prod"
+gh variable set AWS_CI_ROLE_ARN --body "arn:aws:iam::<account>:role/vehibot-gha-ci"
+gh variable set AWS_PROD_ROLE_ARN --env production --body "arn:aws:iam::<account>:role/vehibot-gha-prod"
 ```
-- Use one AWS account with two stacks (joining an AWS Organization expires Free Tier credits).
 
 ## 6. Secrets and security
 - Create two bots in @BotFather (test and demo). Request Bedrock access.
@@ -68,7 +69,7 @@ aws ssm put-parameter --name /vehibot/<env>/telegram/webhook-secret --type Secur
 ## Stages
 | Stage | Paco | Gerardo | Done when |
 |---|---|---|---|
-| 0 Kickoff | AWS account, Budget, Bedrock, Identity Center, bootstrap.yaml | Bot, repo, folders, CLAUDE.md, rules | Both `sam deploy` a hello world |
+| 0 Kickoff | AWS project, Budget, Bedrock, bootstrap.yaml | Bot, repo, folders, CLAUDE.md, rules | Both `sam deploy` a hello world |
 | 1 Contracts | Domain entities and value objects | 11 tool schemas, system prompt | Ports reviewed in PR |
 | 2 Channel and data | SAM template, DynamoDB repository | Webhook, dedupe, SQS, echo | A message is stored |
 | 3 Register and query | Encryption, owner/vehicle/document use cases | Tool-use loop, placeholders | "Dame mis placas" works; only ciphertext stored |
