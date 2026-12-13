@@ -8,8 +8,9 @@ Subcommands (all exit non-zero when the gate fails):
            or removal of a protected resource (the table and the field key by default).
   drift    Run drift detection on the stack and fail if anything drifted.
   execute  Execute a reviewed change set and wait for the stack to settle.
-  smoke    After a deploy: GET /health returns 200 with `status`, and the motor,
-           webhook and webchat functions exist with the expected environment variable names.
+  smoke    After a deploy: GET /health returns 200 with `status` and the deployed `env`, and
+           the motor, webhook and webchat functions exist with the expected environment
+           variable names.
 
 Output never prints ARNs or the account id (the repo and its Actions logs are public):
 change sets are referred to by name, functions by name, env vars by key only.
@@ -318,12 +319,15 @@ def _get_json(url: str) -> tuple[int, dict[str, Any]]:
         return int(response.status), body
 
 
-def check_health(status: int, body: dict[str, Any]) -> list[str]:
+def check_health(status: int, body: dict[str, Any], env: str) -> list[str]:
     problems = []
     if status != 200:
         problems.append(f"/health returned HTTP {status}")
     if "status" not in body:
         problems.append("/health body has no `status`")
+    if status == 200 and body.get("env") != env:
+        # Catches a HealthUrl that points at the other environment's stack.
+        problems.append(f"/health reports env `{body.get('env')}`, expected `{env}`")
     return problems
 
 
@@ -360,7 +364,7 @@ def cmd_smoke(
         last: list[str] = []
         for attempt in range(3):  # a fresh API can take a moment to answer
             try:
-                last = check_health(*get_json(url))
+                last = check_health(*get_json(url), args.env)
             except Exception as exc:
                 last = [f"/health request failed: {type(exc).__name__}"]
             if not last:

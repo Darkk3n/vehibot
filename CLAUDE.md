@@ -41,7 +41,7 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
 - The model never touches the database. It only calls tools, which are use cases.
 - Authorization is done in code, never by the model: the owner id comes from the authenticated message and is injected into every query.
 - Flow: Telegram -> `POST /webhook` (check `X-Telegram-Bot-Api-Secret-Token`, dedupe `update_id`, enqueue, return 200) -> SQS -> engine -> `sendMessage`. Web uses synchronous `POST /chat` over the same use cases.
-- `GET /health` is the only unauthenticated route: returns `status`, `statusCode` 200, a message and a UTC ISO timestamp. It never reads data, secrets or AWS services. Keep route throttling on the HTTP API.
+- `GET /health` is the only unauthenticated route: returns `status`, `statusCode` 200, a message, `env` (from the `ENV` variable) and a UTC ISO timestamp. It never reads data, secrets or AWS services. Keep route throttling on the HTTP API.
 
 ## Data rules
 - Partition by owner; no table scans. Due dates use sparse GSI1 (`GSI1PK = DUE`, `GSI1SK = <isoDate>#<ownerId>#<vehId>`).
