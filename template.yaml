@@ -186,10 +186,11 @@ Resources:
         - { Key: Owner, Value: !Ref OwnerTag }
         - { Key: ManagedBy, Value: sam }
 
+  # SQS accepts exactly one resource per statement, so each queue gets its own policy.
   UpdatesQueuePolicy:
     Type: AWS::SQS::QueuePolicy
     Properties:
-      Queues: [!Ref UpdatesQueue, !Ref UpdatesDeadLetterQueue]
+      Queues: [!Ref UpdatesQueue]
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -197,7 +198,22 @@ Resources:
             Effect: Deny
             Principal: "*"
             Action: sqs:*
-            Resource: [!GetAtt UpdatesQueue.Arn, !GetAtt UpdatesDeadLetterQueue.Arn]
+            Resource: !GetAtt UpdatesQueue.Arn
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
+
+  UpdatesDeadLetterQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref UpdatesDeadLetterQueue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sqs:*
+            Resource: !GetAtt UpdatesDeadLetterQueue.Arn
             Condition:
               Bool: { aws:SecureTransport: "false" }
 
