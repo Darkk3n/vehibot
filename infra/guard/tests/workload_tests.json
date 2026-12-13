@@ -35,9 +35,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -192,9 +190,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -337,9 +333,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -485,9 +479,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -779,9 +771,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -925,9 +915,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -1073,9 +1061,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -1249,9 +1235,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -1425,9 +1409,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -1573,9 +1555,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -1720,9 +1700,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
@@ -1864,9 +1842,7 @@
                     {
                       "Effect": "Allow",
                       "Action": "bedrock:InvokeModel",
-                      "Resource": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/x"
-                      }
+                      "Resource": "arn:aws:bedrock:us-east-2:111122223333:inference-profile/us.example:0"
                     },
                     {
                       "Effect": "Allow",
