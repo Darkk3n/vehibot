@@ -99,7 +99,7 @@ Every check runs and passes before an environment changes. Both deploy workflows
 | Drift detection | prod, before the change set and again before executing | Console changes to `vehibot-prod` |
 | CloudFormation pre-deployment validation | `sam deploy --no-execute-changeset` | Property syntax and resource name conflicts (fail); quota, S3 emptiness and Config recorder (warn). Read with `describe-events` |
 | Change-set report (`scripts/deploy_gate.py report`) | before executing | A replacement or removal of `Table` or `FieldKey`; shows validation results and changes in the job summary |
-| Smoke checks (`scripts/deploy_gate.py smoke`) | after executing | `GET /health` is 200 with `status`; motor and webhook exist with their env vars and the right `LOG_LEVEL` |
+| Smoke checks (`scripts/deploy_gate.py smoke`) | after executing | `GET /health` is 200 with `status`; motor, webhook and webchat exist with their env vars and the right `LOG_LEVEL` |
 
 - **dev** (`deploy-dev.yml`): on every push to `main`. Creates the change set, reports, executes, smoke-checks.
 - **prod** (`deploy-prod.yml`): manual dispatch from `main` or a `v*` tag, in the GitHub `production` environment. The `plan` job checks drift, creates the change set and writes the report to the job summary; the `deploy` job, approved by the other team member, re-checks drift and executes **that** change set, then smoke-checks. The prod role trusts only `production` tokens, so GitHub asks for approval on both jobs.

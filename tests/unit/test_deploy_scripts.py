@@ -351,6 +351,18 @@ def test_smoke_fails_on_missing_function_or_env_var(capsys: pytest.CaptureFixtur
     assert "vehibot-prod-motor is missing env var MODEL_ID" in out
 
 
+def test_smoke_requires_webchat_function(capsys: pytest.CaptureFixture[str]) -> None:
+    configs = _all_functions("dev")
+    del configs["vehibot-dev-webchat"]
+    configs["vehibot-dev-motor"]["Environment"]["Variables"].pop("FIELD_KEY_ARN")
+    lam = FakeLambda(configs)
+    rc = gate.cmd_smoke(SmokeCfn(), lam, _args(), get_json=_healthy, sleep=_no_sleep)
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "vehibot-dev-webchat does not exist" in out
+    assert "vehibot-dev-motor is missing env var FIELD_KEY_ARN" in out
+
+
 def test_smoke_flags_wrong_log_level() -> None:
     problems = gate.check_function(
         "prod", "motor", _function_config("prod", "motor", LOG_LEVEL="DEBUG")
