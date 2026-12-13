@@ -24,9 +24,16 @@ rule roles_named_by_env when %iam_roles !empty {
 # CLAUDE.md: no "Resource": "*" for Bedrock; list exact ARNs.
 rule bedrock_resources_exact when %iam_roles !empty {
     %iam_roles.Properties.Policies[*].PolicyDocument.Statement[ Action == /^bedrock:/ or Action[*] == /^bedrock:/ ] {
-        Resource != '*' <<Bedrock statements must list exact inference-profile and model ARNs>>
+        # Intrinsics (!Sub) are maps and can't be "*"; only compare literal strings.
+        when Resource is_string {
+            Resource != '*' <<Bedrock statements must list exact inference-profile and model ARNs>>
+        }
         when Resource is_list {
-            Resource[*] != '*'
+            Resource[*] {
+                when this is_string {
+                    this != '*' <<Bedrock statements must list exact inference-profile and model ARNs>>
+                }
+            }
         }
     }
 }
