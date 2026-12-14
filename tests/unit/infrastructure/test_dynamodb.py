@@ -1,6 +1,7 @@
 """DynamoDB repositories against moto's in-memory DynamoDB (same keys and GSI as template.yaml)."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -358,3 +359,123 @@ def test_ulids_are_valid_and_sortable() -> None:
     UserId(first)  # validates the format
     assert len(first) == 26
     assert first[:10] <= second[:10]
+
+
+# ------------------------------------------------------- reminders support
+SCHED_CTX = RequestContext(source=Source.SCHEDULER, request_id="sched-1")
+
+
+def test_owner_add_writes_the_reverse_telegram_link(client: Any, table: DynamoTable) -> None:
+    repo = DynamoOwnerRepository(table)
+    repo.add(Owner(OWNER, "Francisco"), TELEGRAM_ID, NEW_USER_CTX)
+
+    assert repo.telegram_chat_for(OWNER) == TELEGRAM_ID
+    assert repo.telegram_chat_for(OTHER) is None
+    link = raw_item(client, f"USER#{OWNER}", "CHANNEL#telegram")
+    assert link["entity"] == {"S": "channel_link"}
+    assert link["createdBy"] == {"S": str(OWNER)}
+    assert "GSI1PK" not in link
+    assert DynamoVehicleRepository(table).list_for_owner(OWNER) == []
+
+
+def test_link_telegram_backfills_once_and_never_overwrites(table: DynamoTable) -> None:
+    repo = DynamoOwnerRepository(table)
+    repo.link_telegram(OWNER, TELEGRAM_ID, CTX)
+    repo.link_telegram(OWNER, 555, CTX)  # an existing link is kept
+
+    assert repo.telegram_chat_for(OWNER) == TELEGRAM_ID
+
+
+def test_mark_notified_sets_only_last_notified_on(client: Any, table: DynamoTable) -> None:
+    plans = DynamoPlanRepository(table)
+    oil = plans.save(
+        MaintenancePlan(
+            OWNER,
+            CAR,
+            MaintenanceKind.OIL_CHANGE,
+            DEFAULT_INTERVALS[MaintenanceKind.OIL_CHANGE],
+            last_done_on=date(2026, 6, 20),
+            last_done_km=Kilometers(140_000),
+        ),
+        None,
+        CTX,
+    )
+    due = DynamoDueItemsQuery(table)
+    due.mark_notified(oil, date(2026, 12, 13), SCHED_CTX)
+
+    stored = plans.get(OWNER, CAR, MaintenanceKind.OIL_CHANGE)
+    assert stored == replace(oil, last_notified_on=date(2026, 12, 13), version=2)
+    item = raw_item(client, f"USER#{OWNER}", f"PLAN#{CAR}#oil_change")
+    assert item["updatedBy"] == {"S": "scheduler"}
+    assert item["source"] == {"S": "scheduler"}
+    assert item["GSI1SK"] == {"S": f"2026-12-20#{OWNER}#{CAR}"}  # still due, still indexed
+    with pytest.raises(VersionConflictError):
+        due.mark_notified(oil, date(2026, 12, 14), SCHED_CTX)  # stale version
+
+
+def test_documents_keep_last_notified_on(table: DynamoTable) -> None:
+    docs = DynamoDocumentRepository(table)
+    policy = docs.save_policy(
+        InsurancePolicy(
+            OWNER,
+            CAR,
+            "GNP",
+            SealedValue(SensitiveField.POLICY_NUMBER, b"ct"),
+            date(2026, 1, 1),
+            date(2026, 12, 20),
+        ),
+        None,
+        CTX,
+    )
+    card = docs.save_registration(
+        RegistrationCard(
+            OWNER,
+            CAR,
+            SealedValue(SensitiveField.REGISTRATION_NUMBER, b"ct-reg"),
+            expires_on=date(2026, 12, 22),
+        ),
+        None,
+        CTX,
+    )
+    due = DynamoDueItemsQuery(table)
+    due.mark_notified(policy, date(2026, 12, 13), SCHED_CTX)
+    due.mark_notified(card, date(2026, 12, 13), SCHED_CTX)
+
+    found = due.documents_due_between(date.min, date(2026, 12, 28))
+    assert {d.last_notified_on for d in found} == {date(2026, 12, 13)}
+    assert docs.get_policy(OWNER, CAR) == replace(
+        policy, last_notified_on=date(2026, 12, 13), version=2
+    )
+
+
+def test_current_rereads_the_base_table(table: DynamoTable) -> None:
+    plans = DynamoPlanRepository(table)
+    interval = DEFAULT_INTERVALS[MaintenanceKind.BATTERY]
+    stored = plans.save(
+        MaintenancePlan(OWNER, CAR, MaintenanceKind.BATTERY, interval, date(2024, 1, 10)),
+        None,
+        CTX,
+    )
+    renewed = plans.save(replace(stored, last_done_on=date(2026, 12, 13)), 1, CTX)
+    due = DynamoDueItemsQuery(table)
+
+    assert due.current(stored) == renewed
+    policy = InsurancePolicy(
+        OWNER,
+        CAR,
+        "GNP",
+        SealedValue(SensitiveField.POLICY_NUMBER, b"ct"),
+        date(2026, 1, 1),
+        date(2026, 12, 20),
+    )
+    assert due.current(policy) is None  # never stored
+
+
+def test_link_check_reads_once_per_owner_and_container(client: Any, table: DynamoTable) -> None:
+    repo = DynamoOwnerRepository(table)
+    repo.link_telegram(OWNER, TELEGRAM_ID, CTX)
+    reads: list[object] = []
+    original = table.get
+    table.get = lambda key: reads.append(key) or original(key)  # type: ignore[method-assign]
+    repo.link_telegram(OWNER, TELEGRAM_ID, CTX)
+    assert reads == []

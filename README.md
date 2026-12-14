@@ -30,7 +30,7 @@ How a message flows:
 | <img src="docs/assets/aws-icons/bedrock.svg" width="32" alt="Amazon Bedrock"> | 6. Amazon Bedrock | Nova 2 Lite through the Converse API. The model only picks tools; each tool is a use case. |
 | <img src="docs/assets/aws-icons/dynamodb-table.svg" width="32" alt="Amazon DynamoDB table"> | 7. DynamoDB single table | Owner-scoped reads and writes, optimistic locking, sparse `GSI1` for due dates. |
 | <img src="docs/assets/aws-icons/kms.svg" width="32" alt="AWS KMS"> | 8. AWS KMS | Envelope encryption of plates, VIN, policy and registration numbers. |
-| <img src="docs/assets/aws-icons/eventbridge-scheduler.svg" width="32" alt="Amazon EventBridge Scheduler"> | 9. EventBridge Scheduler → `reminders` | Daily run that queries `GSI1` for the next 15 days and messages the owner. Never decrypts. *(Stage 4)* |
+| <img src="docs/assets/aws-icons/eventbridge-scheduler.svg" width="32" alt="Amazon EventBridge Scheduler"> | 9. EventBridge Scheduler → `reminders` | Daily run at 9:00 (Mexico City) that queries `GSI1` for the next 15 days and overdue items, and sends each owner one Telegram message. Not resent within 7 days. Never decrypts. |
 | <img src="docs/assets/aws-icons/cloudfront.svg" width="32" alt="Amazon CloudFront"> | Web chat hosting | React page served from S3 through CloudFront. *(Stage 5)* |
 
 - **Clean Architecture:** `interfaces → application → domain`; `infrastructure` implements the ports. Enforced by `tests/unit/test_architecture.py`.
@@ -67,13 +67,13 @@ Python 3.12 (boto3, Powertools) · AWS SAM · React (Vite) · GitHub Actions wit
 
 | | Service | Used for |
 |---|---|---|
-| <img src="docs/assets/aws-icons/lambda.svg" width="40" alt="AWS Lambda"> | **AWS Lambda** (arm64, no VPC) | One function per job: `health`, `webhook`, `motor`, `webchat`; `reminders` *(Stage 4)* |
+| <img src="docs/assets/aws-icons/lambda.svg" width="40" alt="AWS Lambda"> | **AWS Lambda** (arm64, no VPC) | One function per job: `health`, `webhook`, `motor`, `webchat`, `reminders` |
 | <img src="docs/assets/aws-icons/api-gateway.svg" width="40" alt="Amazon API Gateway"> | **Amazon API Gateway** (HTTP API) | Public routes with per-route throttling |
 | <img src="docs/assets/aws-icons/sqs.svg" width="40" alt="Amazon SQS"> | **Amazon SQS** | Updates queue between webhook and engine, with a DLQ; engine concurrency 2 (dev) / 5 (prod) |
 | <img src="docs/assets/aws-icons/bedrock.svg" width="40" alt="Amazon Bedrock"> | **Amazon Bedrock** | Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`) through the Converse API with tool use |
 | <img src="docs/assets/aws-icons/dynamodb.svg" width="40" alt="Amazon DynamoDB"> | **Amazon DynamoDB** (on-demand) | Single table `vehibot-${Env}`, sparse `GSI1` for due dates, TTL for conversation, dedupe and audit items |
 | <img src="docs/assets/aws-icons/kms.svg" width="40" alt="AWS KMS"> | **AWS KMS** | Field key for envelope encryption (AES-GCM, cached data keys), rotation on |
-| <img src="docs/assets/aws-icons/eventbridge.svg" width="40" alt="Amazon EventBridge"> | **Amazon EventBridge Scheduler** | Daily reminders run *(Stage 4)* |
+| <img src="docs/assets/aws-icons/eventbridge.svg" width="40" alt="Amazon EventBridge"> | **Amazon EventBridge Scheduler** | Daily reminders run (`vehibot-${Env}-reminders`) |
 | <img src="docs/assets/aws-icons/s3.svg" width="40" alt="Amazon S3"> | **Amazon S3** | Web chat static files *(Stage 5)* and deploy artifacts |
 | <img src="docs/assets/aws-icons/cloudfront.svg" width="40" alt="Amazon CloudFront"> | **Amazon CloudFront** | HTTPS delivery of the web chat *(Stage 5)* |
 | <img src="docs/assets/aws-icons/systems-manager.svg" width="40" alt="AWS Systems Manager"> | **AWS Systems Manager Parameter Store** | Bot tokens and webhook secret as SecureString under `/vehibot/${Env}/` |
@@ -162,7 +162,7 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 | 1 Contracts | Domain entities and value objects, ports, 11 tool schemas, system prompt | Ports reviewed in PR | ✅ domain, maintenance rules, ports, data model, tool schemas, system prompt, engine loop, Bedrock and Telegram clients |
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | ✅ table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · ✅ `POST /webhook` (secret check, dedupe, enqueue), engine worker on the queue, conversation store, Nova 2 Lite grant (Gerardo) |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | ✅ use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · ✅ field key, KMS envelope cipher with cached data keys, audit entry on every reveal, wired into the engine (Francisco) · 🚧 end-to-end check in dev ("Dame mis placas", only ciphertext stored, audit item written) |
-| 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ⏳ |
+| 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ✅ maintenance rules, sparse `GSI1`, event, odometer and plan tools (Stage 3) · 🚧 daily `reminders` function, EventBridge schedule, `reminders` and `scheduler` roles, user → Telegram link for unprompted messages, 7-day resend on documents (Francisco) · ⏳ first reminder received in dev |
 | 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold · 🚧 `/chat/session` + `/chat` backend, `/web` login code (Gerardo) · 🚧 deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks (canary still to add); dev deploys from `main` are green · ⏳ S3 + CloudFront hosting |
 
 ## Security
@@ -173,7 +173,7 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 | <img src="docs/assets/aws-icons/data-encryption-key.svg" width="32" alt="Data encryption key"> | **Field key nobody can read by hand** | The key policy lets only the `motor` and `webchat` roles generate and decrypt data keys. Project admins can rotate or schedule deletion, not decrypt. The key is retained if the stack is deleted. |
 | <img src="docs/assets/aws-icons/dynamodb-table.svg" width="32" alt="Amazon DynamoDB table"> | **Audit on every reveal** | An `AUDIT#` item (who, which field, why, 90-day TTL) is written *before* the decrypt call; if the write fails, nothing is decrypted. |
 | <img src="docs/assets/aws-icons/bedrock.svg" width="32" alt="Amazon Bedrock"> | **The model never sees secrets or the database** | Tools return placeholders such as `{{PLACA:veh1}}`, filled in just before the message is sent. The owner id comes from the authenticated message, never from the model. |
-| <img src="docs/assets/aws-icons/iam-role.svg" width="32" alt="IAM role"> | **One least-privilege role per function** | `vehibot-${Env}-{health,webhook,motor,webchat}-role` today, plus `reminders` and `scheduler` in Stage 4; no `Delete`, no `Scan`, exact Bedrock ARNs. |
+| <img src="docs/assets/aws-icons/iam-role.svg" width="32" alt="IAM role"> | **One least-privilege role per function** | `vehibot-${Env}-{health,webhook,motor,webchat,reminders,scheduler}-role`; no `Delete`, no `Scan`, exact Bedrock ARNs. `reminders` has no KMS grant and touches only owner partitions and `GSI1`; `scheduler` can only invoke `reminders`. |
 | <img src="docs/assets/aws-icons/iam-permissions.svg" width="32" alt="IAM permissions"> | **Permissions boundary** | Every role carries `vehibot-boundary`, which also denies KMS calls without `app=vehibot`. CI checks it with cfn-guard and IAM Access Analyzer. |
 | <img src="docs/assets/aws-icons/iam-temporary-credential.svg" width="32" alt="IAM temporary security credential"> | **No long-lived AWS keys** | GitHub Actions deploys through OIDC roles (prod only from the approved `production` environment); people use `aws login` temporary credentials. |
 | <img src="docs/assets/aws-icons/ssm-parameter-store.svg" width="32" alt="Parameter Store"> | **Public repo, no secrets** | Bot tokens and the webhook secret live in Parameter Store as SecureString; the account id is resolved at run time. |

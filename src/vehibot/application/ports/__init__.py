@@ -17,6 +17,7 @@ from vehibot.application.ports.conversation import (
 )
 from vehibot.application.ports.repositories import (
     DocumentRepository,
+    DueItem,
     DueItemsQuery,
     EventRepository,
     OwnerRepository,
@@ -37,6 +38,7 @@ __all__ = [
     "Clock",
     "ConversationStore",
     "DocumentRepository",
+    "DueItem",
     "DueItemsQuery",
     "EventRepository",
     "FieldCipher",

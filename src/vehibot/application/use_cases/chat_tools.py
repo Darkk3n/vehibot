@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 
-from vehibot.application.formatting import format_date, format_km
+from vehibot.application.formatting import KIND_LABELS, format_date, format_km
 from vehibot.application.ports.repositories import (
     DocumentRepository,
     EventRepository,
@@ -49,18 +49,10 @@ from vehibot.domain.services.maintenance import (
     needs_km_warning,
     next_due,
 )
-from vehibot.domain.value_objects.enums import MaintenanceKind
 from vehibot.domain.value_objects.ids import EventId, UserId, VehicleId
 from vehibot.domain.value_objects.measures import Kilometers
 from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
 
-KIND_LABELS: dict[MaintenanceKind, str] = {
-    MaintenanceKind.OIL_CHANGE: "cambio de aceite",
-    MaintenanceKind.MAJOR_SERVICE: "servicio mayor",
-    MaintenanceKind.TIRE_ROTATION: "rotación de llantas",
-    MaintenanceKind.TIRE_REPLACEMENT: "cambio de llantas",
-    MaintenanceKind.BATTERY: "batería",
-}
 PENDING_SCOPE = "mantenimientos, póliza de seguro y tarjeta de circulación"
 NOT_TRACKED = "verificación, tenencia, multas: VehiBot no las registra; no hay datos de ellas"
 NO_VEHICLES = "El usuario no tiene vehículos registrados. Ofrece registrar uno."

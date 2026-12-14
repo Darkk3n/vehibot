@@ -62,7 +62,7 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
   - webhook: send to SQS, put idempotency item, read webhook secret. No table reads, KMS or Bedrock.
   - motor: consume SQS, Get/Put/Update/Query, KMS on the field key (context `app=vehibot`), invoke the chosen model, read bot token. No Delete or Scan.
   - webchat: as motor, without SQS or Telegram token.
-  - reminders: query GSI1, update `ultimo_aviso`, read bot token. Never decrypts.
+  - reminders: query GSI1, get the vehicle alias and the owner's Telegram link, update `ultimo_aviso`, read bot token. Never decrypts.
   - scheduler: invoke the reminders function only (`aws:SourceAccount` in trust).
 - Every role created by the template carries the `vehibot-boundary` permissions boundary.
 - No `"Resource": "*"` for Bedrock; list exact ARNs (inference profile and base models if cross-region).

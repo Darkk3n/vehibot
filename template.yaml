@@ -2,8 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
   VehiBot workload stack (vehibot-dev / vehibot-prod). HTTP API with public GET /health,
-  the single data table, the updates queue with its DLQ, the field encryption key, and the
-  webhook and engine roles.
+  the single data table, the updates queue with its DLQ, the field encryption key, the
+  webhook, engine and web chat functions, and the daily reminders schedule.
 
 Parameters:
   Env:
@@ -549,6 +549,92 @@ Resources:
         - { Key: Owner, Value: !Ref OwnerTag }
         - { Key: ManagedBy, Value: sam }
 
+  RemindersLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/vehibot-${Env}-reminders
+      RetentionInDays: 7
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # Reads due items, names vehicles by alias and updates lastNotifiedOn. No KMS grant: it
+  # never decrypts. No PutItem, DeleteItem or Scan.
+  RemindersRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-reminders-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: reminders
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${RemindersLogGroup.Arn}
+              - Sid: DueIndex
+                Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub ${Table.Arn}/index/GSI1
+              - Sid: OwnerItems
+                # Vehicle alias, Telegram link and lastNotifiedOn: owner partitions only.
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: !GetAtt Table.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ["USER#*"]
+              - Sid: BotToken
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vehibot/${Env}/telegram/token
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # EventBridge Scheduler assumes this role to start the reminders run, and nothing else.
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-scheduler-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: scheduler
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeReminders
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-${Env}-reminders
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
   # ------------------------------------------------------------ Functions
   WebhookFunction:
     Type: AWS::Serverless::Function
@@ -639,6 +725,46 @@ Resources:
             ApiId: !Ref HttpApi
             Method: POST
             Path: /chat
+
+  # Daily, 9:00 Mexico City time. Items already reminded this week are skipped
+  # (lastNotifiedOn), so a retried or repeated run doesn't message twice.
+  RemindersFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: RemindersLogGroup
+    Metadata:
+      BuildMethod: python-uv
+    Properties:
+      FunctionName: !Sub vehibot-${Env}-reminders
+      Description: Daily reminders of maintenance and documents due in the next 15 days.
+      CodeUri: src/
+      Handler: vehibot.interfaces.reminders.handler
+      Role: !GetAtt RemindersRole.Arn
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          BOT_TOKEN_PARAM: !Sub /vehibot/${Env}/telegram/token
+
+  # Targets the unqualified function. When Stage 5 adds `AutoPublishAlias: live` and the
+  # canary, point Target.Arn at the alias (RemindersFunction.Alias) and scope SchedulerRole
+  # to the alias ARN, so the schedule runs only what the canary has promoted.
+  RemindersSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub vehibot-${Env}-reminders
+      Description: Daily VehiBot reminders run.
+      ScheduleExpression: cron(0 9 * * ? *)
+      ScheduleExpressionTimezone: America/Mexico_City
+      FlexibleTimeWindow: { Mode: "OFF" }
+      State: ENABLED
+      Target:
+        Arn: !GetAtt RemindersFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: "{}"
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 3600
 
 Outputs:
   TableName:

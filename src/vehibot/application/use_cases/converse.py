@@ -55,7 +55,7 @@ class ConverseRequest:
     text: str
     owner_id: UserId | None = None
     owner_name: str | None = None
-    telegram_id: int | None = None  # set by the Telegram handler; the web can't register
+    telegram_id: int | None = None  # set by the Telegram handler in private chats only
 
 
 @dataclass(frozen=True, slots=True)
