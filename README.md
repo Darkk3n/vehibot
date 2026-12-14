@@ -96,7 +96,7 @@ infra/guard/           cfn-guard rules for both templates
 template.yaml          workload stack (vehibot-dev / vehibot-prod)
 scripts/               deploy gates and IAM policy validation
 web/                   React (Vite) chat page
-docs/                  architecture, data model, prerequisites, ADRs, assets (diagram, AWS icons)
+docs/                  architecture, data model, prerequisites, ADRs, assets (diagram, AWS icons), brand (logos, bot avatars, icons)
 tests/{unit,integration}/
 ```
 
