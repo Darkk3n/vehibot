@@ -7,7 +7,9 @@ name: deploy-dev
 #      on change-set creation; FAIL-mode findings leave the change set FAILED
 #   4. change-set report: validation events, changes, no replacement/removal of the
 #      table or the field key
-#   5. execute, then smoke checks (/health, motor, webhook, webchat and reminders functions)
+#   5. execute (CodeDeploy moves every function's `live` alias at once), then smoke checks
+#      (/health, motor, webhook, webchat and reminders functions)
+#   6. build web/ against the stack and publish it to its CloudFront page
 on:
   push:
     branches: [main]
@@ -49,6 +51,16 @@ jobs:
       - uses: aws-actions/setup-sam@v2
         with:
           use-installer: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -110,3 +122,9 @@ jobs:
         run: |
           uv run python scripts/deploy_gate.py --region "$AWS_REGION" smoke \
             --stack "$STACK" --env "$APP_ENV"
+
+      # Runs on every merge, also when the stack did not change (web-only changes).
+      # Needs the WebUpload/WebInvalidate grants of infra/bootstrap.yaml: redeploy
+      # vehibot-bootstrap before merging a change that adds or renames them.
+      - name: Publish web chat
+        run: scripts/publish_web.sh "$STACK" "$APP_ENV"

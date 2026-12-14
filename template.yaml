@@ -3,7 +3,8 @@ Transform: AWS::Serverless-2016-10-31
 Description: >-
   VehiBot workload stack (vehibot-dev / vehibot-prod). HTTP API with public GET /health,
   the single data table, the updates queue with its DLQ, the field encryption key, the
-  webhook, engine and web chat functions, and the daily reminders schedule.
+  webhook, engine and web chat functions, the daily reminders schedule, the `live` alias
+  with its canary and alarms, and the web chat page (S3 + CloudFront).
 
 Parameters:
   Env:
@@ -13,11 +14,13 @@ Parameters:
     Type: String
     Default: vehibot-team
   WebOrigins:
-    Type: CommaDelimitedList
+    Type: String
     Default: http://localhost:5173
+    AllowedPattern: '^https?://[^,\s]+(,https?://[^,\s]+)*$'
     Description: >-
-      Origins allowed to call the web chat routes from a browser (CORS). Add the CloudFront
-      URL once the page is hosted.
+      Extra origins allowed to call the web chat routes from a browser (CORS), comma-separated,
+      dev only.
+      The CloudFront URL of the hosted page is always allowed; prod allows nothing else.
   ModelId:
     Type: String
     Default: us.amazon.nova-2-lite-v1:0
@@ -36,6 +39,15 @@ Globals:
     MemorySize: 128
     Timeout: 5
     PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+    # Every function publishes a version per deploy and its triggers call the `live` alias.
+    # CodeDeploy moves `live`: all at once in dev, 10% for 5 minutes in prod, rolled back if
+    # the function's errors alarm (set per function) goes off.
+    # Untagged by necessity: SAM passes no tags to the CodeDeploy application and deployment
+    # groups it generates, and CloudFront origin access controls take no tags.
+    AutoPublishAlias: live
+    DeploymentPreference:
+      Type: !If [IsProd, Canary10Percent5Minutes, AllAtOnce]
+      Role: !GetAtt CodeDeployRole.Arn
     Environment:
       Variables:
         ENV: !Ref Env
@@ -68,7 +80,12 @@ Resources:
           ThrottlingBurstLimit: 5
           ThrottlingRateLimit: 1
       CorsConfiguration:
-        AllowOrigins: !Ref WebOrigins
+        AllowOrigins: !If
+          - IsProd
+          - [!Sub "https://${WebDistribution.DomainName}"]
+          - !Split
+            - ","
+            - !Join [",", [!Sub "https://${WebDistribution.DomainName}", !Ref WebOrigins]]
         AllowMethods: [POST]
         AllowHeaders: [content-type, authorization]
         MaxAge: 600
@@ -129,6 +146,8 @@ Resources:
       CodeUri: src/
       Handler: vehibot.interfaces.health.handler
       Role: !GetAtt HealthRole.Arn
+      DeploymentPreference:
+        Alarms: [!Ref HealthErrorsAlarm]
       Events:
         Health:
           Type: HttpApi
@@ -628,7 +647,8 @@ Resources:
               - Sid: InvokeReminders
                 Effect: Allow
                 Action: lambda:InvokeFunction
-                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-${Env}-reminders
+                # Only what the deploy promoted to `live`, never $LATEST or the canary version.
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-${Env}-reminders:live
       Tags:
         - { Key: Project, Value: vehibot }
         - { Key: Env, Value: !Ref Env }
@@ -647,6 +667,8 @@ Resources:
       CodeUri: src/
       Handler: vehibot.interfaces.webhook.handler
       Role: !GetAtt WebhookRole.Arn
+      DeploymentPreference:
+        Alarms: [!Ref WebhookErrorsAlarm]
       Timeout: 10
       Environment:
         Variables:
@@ -675,6 +697,8 @@ Resources:
       CodeUri: src/
       Handler: vehibot.interfaces.motor.handler
       Role: !GetAtt MotorRole.Arn
+      DeploymentPreference:
+        Alarms: [!Ref MotorErrorsAlarm]
       Timeout: 30
       MemorySize: 512
       Environment:
@@ -705,6 +729,8 @@ Resources:
       CodeUri: src/
       Handler: vehibot.interfaces.web_chat.handler
       Role: !GetAtt WebchatRole.Arn
+      DeploymentPreference:
+        Alarms: [!Ref WebchatErrorsAlarm]
       Timeout: 29
       MemorySize: 512
       Environment:
@@ -739,6 +765,8 @@ Resources:
       CodeUri: src/
       Handler: vehibot.interfaces.reminders.handler
       Role: !GetAtt RemindersRole.Arn
+      DeploymentPreference:
+        Alarms: [!Ref RemindersErrorsAlarm]
       Timeout: 60
       MemorySize: 256
       Environment:
@@ -746,9 +774,7 @@ Resources:
           TABLE_NAME: !Ref Table
           BOT_TOKEN_PARAM: !Sub /vehibot/${Env}/telegram/token
 
-  # Targets the unqualified function. When Stage 5 adds `AutoPublishAlias: live` and the
-  # canary, point Target.Arn at the alias (RemindersFunction.Alias) and scope SchedulerRole
-  # to the alias ARN, so the schedule runs only what the canary has promoted.
+  # Targets the `live` alias, so the schedule runs only what the deploy has promoted.
   RemindersSchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
@@ -759,12 +785,305 @@ Resources:
       FlexibleTimeWindow: { Mode: "OFF" }
       State: ENABLED
       Target:
-        Arn: !GetAtt RemindersFunction.Arn
+        Arn: !Ref RemindersFunction.Alias
         RoleArn: !GetAtt SchedulerRole.Arn
         Input: "{}"
         RetryPolicy:
           MaximumRetryAttempts: 2
           MaximumEventAgeInSeconds: 3600
+
+  # ------------------------------------------------------------ Canary
+  # CodeDeploy moves each function's `live` alias (Globals.DeploymentPreference). Named and
+  # bounded because the exec role refuses SAM's automatic role. No hooks, so no invoke.
+  CodeDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub vehibot-${Env}-codedeploy-role
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/vehibot-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codedeploy.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: codedeploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ShiftLiveAlias
+                Effect: Allow
+                Action:
+                  - lambda:GetAlias
+                  - lambda:UpdateAlias
+                  - lambda:GetFunction
+                  - lambda:GetProvisionedConcurrencyConfig
+                Resource:
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-${Env}-*
+              - Sid: RollbackAlarms
+                Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:vehibot-${Env}-*
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # ------------------------------------------------------------ Alarms
+  # One errors alarm per function, on the `live` alias: any error in a minute fails the
+  # canary and CodeDeploy rolls the alias back. Outside a deploy they flag the same errors.
+  # No actions (the boundary allows no SNS): they show in the CloudWatch console and the
+  # deploy summary. Names start with vehibot-${Env}- so CodeDeployRole can read them.
+  HealthErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-health-errors
+      AlarmDescription: GET /health raised an error on the live alias.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Sub "vehibot-${Env}-health" }
+        - { Name: Resource, Value: !Sub "vehibot-${Env}-health:live" }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  WebhookErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-webhook-errors
+      AlarmDescription: POST /webhook raised an error on the live alias.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Sub "vehibot-${Env}-webhook" }
+        - { Name: Resource, Value: !Sub "vehibot-${Env}-webhook:live" }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  MotorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-motor-errors
+      AlarmDescription: The engine worker raised an error on the live alias.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Sub "vehibot-${Env}-motor" }
+        - { Name: Resource, Value: !Sub "vehibot-${Env}-motor:live" }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  WebchatErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-webchat-errors
+      AlarmDescription: The web chat function raised an error on the live alias.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Sub "vehibot-${Env}-webchat" }
+        - { Name: Resource, Value: !Sub "vehibot-${Env}-webchat:live" }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  RemindersErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-reminders-errors
+      AlarmDescription: The daily reminders run raised an error on the live alias.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Sub "vehibot-${Env}-reminders" }
+        - { Name: Resource, Value: !Sub "vehibot-${Env}-reminders:live" }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # A Telegram update failed three times and landed in the DLQ.
+  UpdatesDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-updates-dlq
+      AlarmDescription: Messages are waiting in the updates dead-letter queue.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - { Name: QueueName, Value: !GetAtt UpdatesDeadLetterQueue.QueueName }
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # Server-side failures on any route (throttled requests are 429, not counted here).
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub vehibot-${Env}-api-5xx
+      AlarmDescription: The HTTP API returned 5 or more 5xx responses in 5 minutes.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+        - { Name: Stage, Value: $default }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  # ------------------------------------------------------------ Web chat page
+  # Private bucket, read only by this distribution through origin access control. The
+  # deploy workflows build web/ and sync it here (.github/workflows/deploy-*.yml).
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub vehibot-${Env}-web-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  WebOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub vehibot-${Env}-web
+        Description: CloudFront reads the VehiBot web chat bucket.
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Sub VehiBot ${Env} web chat
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # Managed CachingOptimized (honors the Cache-Control the upload sets) and
+          # SecurityHeadersPolicy (HSTS, nosniff, frame DENY, referrer policy).
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+      Tags:
+        - { Key: Project, Value: vehibot }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: Owner, Value: !Ref OwnerTag }
+        - { Key: ManagedBy, Value: sam }
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CloudFrontReadsThroughOac
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${WebBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt WebBucket.Arn
+              - !Sub ${WebBucket.Arn}/*
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
 
 Outputs:
   TableName:
@@ -779,3 +1098,9 @@ Outputs:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/webhook
   HealthUrl:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/health
+  WebUrl:
+    Value: !Sub https://${WebDistribution.DomainName}
+  WebBucketName:
+    Value: !Ref WebBucket
+  WebDistributionId:
+    Value: !Ref WebDistribution

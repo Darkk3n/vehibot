@@ -7,7 +7,9 @@ name: deploy-prod
 #   plan    drift check (fails on drift) -> IAM Access Analyzer -> sam build ->
 #           change set only (pre-deployment validation runs here) -> validation
 #           results and changes in the job summary
-#   deploy  drift check again -> execute that exact change set -> smoke checks
+#   deploy  drift check again -> execute that exact change set (each function's `live`
+#           alias moves 10% for 5 minutes, rolled back by its errors alarm) -> smoke
+#           checks -> build web/ and publish it to the CloudFront page
 #
 # vehibot-gha-prod trusts `environment:production` tokens only, so `plan` runs in that
 # environment too and GitHub asks for approval twice: approve `plan` to build the change
@@ -114,12 +116,12 @@ jobs:
             --stack "$STACK" --change-set "${CHANGE_SET:-}" --protect Table,FieldKey \
             --summary "$GITHUB_STEP_SUMMARY"
 
+  # Runs also when the stack has no changes, so a web-only release still publishes the page.
   deploy:
     needs: plan
-    if: needs.plan.outputs.changes == 'true'
     runs-on: ubuntu-latest
     environment: production
-    # Covers the canary (Canary10Percent5Minutes) once template.yaml publishes `live`.
+    # Covers the canary: Canary10Percent5Minutes per function, shifted in parallel.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -131,6 +133,16 @@ jobs:
       - name: Install
         run: uv sync --locked
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_PROD_ROLE_ARN }}
@@ -139,11 +151,13 @@ jobs:
 
       # Someone could have changed prod between plan and approval.
       - name: Drift check
+        if: needs.plan.outputs.changes == 'true'
         run: uv run python scripts/deploy_gate.py --region "$AWS_REGION" drift --stack "$STACK"
 
       # Executes the reviewed change set itself, not a rebuild. CloudFormation refuses it
       # if the stack changed since the change set was created.
       - name: Execute change set
+        if: needs.plan.outputs.changes == 'true'
         env:
           CHANGE_SET_NAME: ${{ needs.plan.outputs.change_set_name }}
         run: |
@@ -154,3 +168,6 @@ jobs:
         run: |
           uv run python scripts/deploy_gate.py --region "$AWS_REGION" smoke \
             --stack "$STACK" --env "$APP_ENV"
+
+      - name: Publish web chat
+        run: scripts/publish_web.sh "$STACK" "$APP_ENV"

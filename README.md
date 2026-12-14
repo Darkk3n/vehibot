@@ -31,7 +31,7 @@ How a message flows:
 | <img src="docs/assets/aws-icons/dynamodb-table.svg" width="32" alt="Amazon DynamoDB table"> | 7. DynamoDB single table | Owner-scoped reads and writes, optimistic locking, sparse `GSI1` for due dates. |
 | <img src="docs/assets/aws-icons/kms.svg" width="32" alt="AWS KMS"> | 8. AWS KMS | Envelope encryption of plates, VIN, policy and registration numbers. |
 | <img src="docs/assets/aws-icons/eventbridge-scheduler.svg" width="32" alt="Amazon EventBridge Scheduler"> | 9. EventBridge Scheduler → `reminders` | Daily run at 9:00 (Mexico City) that queries `GSI1` for the next 15 days and overdue items, and sends each owner one Telegram message. Not resent within 7 days. Never decrypts. |
-| <img src="docs/assets/aws-icons/cloudfront.svg" width="32" alt="Amazon CloudFront"> | Web chat hosting | React page served from S3 through CloudFront. *(Stage 5)* |
+| <img src="docs/assets/aws-icons/cloudfront.svg" width="32" alt="Amazon CloudFront"> | Web chat hosting | React page in a private S3 bucket, served over HTTPS by CloudFront (origin access control, security headers). The deploy workflows build and publish it. |
 
 - **Clean Architecture:** `interfaces → application → domain`; `infrastructure` implements the ports. Enforced by `tests/unit/test_architecture.py`.
 - **The model never touches the database.** It can only call tools, which are use cases; the owner id comes from the authenticated message.
@@ -67,17 +67,17 @@ Python 3.12 (boto3, Powertools) · AWS SAM · React (Vite) · GitHub Actions wit
 
 | | Service | Used for |
 |---|---|---|
-| <img src="docs/assets/aws-icons/lambda.svg" width="40" alt="AWS Lambda"> | **AWS Lambda** (arm64, no VPC) | One function per job: `health`, `webhook`, `motor`, `webchat`, `reminders` |
+| <img src="docs/assets/aws-icons/lambda.svg" width="40" alt="AWS Lambda"> | **AWS Lambda** (arm64, no VPC) | One function per job: `health`, `webhook`, `motor`, `webchat`, `reminders`. Each deploy publishes a version; AWS CodeDeploy moves the `live` alias that every trigger calls (all at once in dev, `Canary10Percent5Minutes` in prod) |
 | <img src="docs/assets/aws-icons/api-gateway.svg" width="40" alt="Amazon API Gateway"> | **Amazon API Gateway** (HTTP API) | Public routes with per-route throttling |
 | <img src="docs/assets/aws-icons/sqs.svg" width="40" alt="Amazon SQS"> | **Amazon SQS** | Updates queue between webhook and engine, with a DLQ; engine concurrency 2 (dev) / 5 (prod) |
 | <img src="docs/assets/aws-icons/bedrock.svg" width="40" alt="Amazon Bedrock"> | **Amazon Bedrock** | Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`) through the Converse API with tool use |
 | <img src="docs/assets/aws-icons/dynamodb.svg" width="40" alt="Amazon DynamoDB"> | **Amazon DynamoDB** (on-demand) | Single table `vehibot-${Env}`, sparse `GSI1` for due dates, TTL for conversation, dedupe and audit items |
 | <img src="docs/assets/aws-icons/kms.svg" width="40" alt="AWS KMS"> | **AWS KMS** | Field key for envelope encryption (AES-GCM, cached data keys), rotation on |
 | <img src="docs/assets/aws-icons/eventbridge.svg" width="40" alt="Amazon EventBridge"> | **Amazon EventBridge Scheduler** | Daily reminders run (`vehibot-${Env}-reminders`) |
-| <img src="docs/assets/aws-icons/s3.svg" width="40" alt="Amazon S3"> | **Amazon S3** | Web chat static files *(Stage 5)* and deploy artifacts |
-| <img src="docs/assets/aws-icons/cloudfront.svg" width="40" alt="Amazon CloudFront"> | **Amazon CloudFront** | HTTPS delivery of the web chat *(Stage 5)* |
+| <img src="docs/assets/aws-icons/s3.svg" width="40" alt="Amazon S3"> | **Amazon S3** | Web chat static files (`vehibot-${Env}-web-<account>`, private) and deploy artifacts |
+| <img src="docs/assets/aws-icons/cloudfront.svg" width="40" alt="Amazon CloudFront"> | **Amazon CloudFront** | HTTPS delivery of the web chat page |
 | <img src="docs/assets/aws-icons/systems-manager.svg" width="40" alt="AWS Systems Manager"> | **AWS Systems Manager Parameter Store** | Bot tokens and webhook secret as SecureString under `/vehibot/${Env}/` |
-| <img src="docs/assets/aws-icons/cloudwatch.svg" width="40" alt="Amazon CloudWatch"> | **Amazon CloudWatch** | Structured JSON logs with 7-day retention; alarms arrive with the prod canary *(Stage 5)* |
+| <img src="docs/assets/aws-icons/cloudwatch.svg" width="40" alt="Amazon CloudWatch"> | **Amazon CloudWatch** | Structured JSON logs with 7-day retention; an errors alarm per function on its `live` alias (canary rollback), DLQ and API 5xx alarms |
 | <img src="docs/assets/aws-icons/cloudformation.svg" width="40" alt="AWS CloudFormation"> | **AWS CloudFormation** (via SAM) | `vehibot-dev` / `vehibot-prod` stacks, change sets, drift checks |
 | <img src="docs/assets/aws-icons/iam.svg" width="40" alt="AWS IAM"> | **AWS IAM** | One least-privilege role per function, GitHub OIDC roles, `vehibot-boundary` |
 | <img src="docs/assets/aws-icons/cloudtrail.svg" width="40" alt="AWS CloudTrail"> | **AWS CloudTrail** | `vehibot-trail` records management API activity in the project (who changed what) |
@@ -90,11 +90,11 @@ src/vehibot/
   domain/          entities, value objects, pure rules (no AWS, no I/O)
   application/     ports, use cases, tools (JSON schemas -> use cases)
   infrastructure/  dynamodb, kms, bedrock, telegram
-  interfaces/      Lambda handlers (health, webhook, motor, web_chat)
+  interfaces/      Lambda handlers (health, webhook, motor, web_chat, reminders)
 infra/bootstrap.yaml   one-time account bootstrap (OIDC, roles, boundary, CloudTrail, budget)
 infra/guard/           cfn-guard rules for both templates
 template.yaml          workload stack (vehibot-dev / vehibot-prod)
-scripts/               deploy gates and IAM policy validation
+scripts/               deploy gates, IAM policy validation, web chat publishing
 web/                   React (Vite) chat page
 docs/                  architecture, data model, prerequisites, ADRs, assets (diagram, AWS icons), brand (logos, bot avatars, icons)
 tests/{unit,integration}/
@@ -110,7 +110,7 @@ Where each AWS service lives in the code:
 | <img src="docs/assets/aws-icons/bedrock.svg" width="32" alt="Amazon Bedrock"> | `src/vehibot/infrastructure/bedrock/` | Bedrock Converse API client |
 | <img src="docs/assets/aws-icons/sqs-queue.svg" width="32" alt="Amazon SQS queue"> | `src/vehibot/interfaces/webhook.py` | SQS: enqueue Telegram updates |
 | <img src="docs/assets/aws-icons/ssm-parameter-store.svg" width="32" alt="Parameter Store"> | `src/vehibot/infrastructure/telegram/` | Telegram Bot API (`sendMessage`); the handlers read the bot token from Parameter Store (cached by Powertools) |
-| <img src="docs/assets/aws-icons/cloudformation.svg" width="32" alt="AWS CloudFormation"> | `template.yaml`, `infra/bootstrap.yaml` | Every resource, role and tag (SAM / CloudFormation); alarms join in Stage 5 |
+| <img src="docs/assets/aws-icons/cloudformation.svg" width="32" alt="AWS CloudFormation"> | `template.yaml`, `infra/bootstrap.yaml` | Every resource, role, alarm and tag (SAM / CloudFormation) |
 | <img src="docs/assets/aws-icons/iam-permissions.svg" width="32" alt="IAM permissions"> | `infra/guard/`, `scripts/validate_policies.py` | cfn-guard rules and IAM Access Analyzer checks run in CI |
 
 AWS icons: [`docs/assets/aws-icons/`](docs/assets/aws-icons/README.md) holds the few official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/) this README uses (release 2025-07-31), not the whole package.
@@ -130,7 +130,7 @@ AWS icons: [`docs/assets/aws-icons/`](docs/assets/aws-icons/README.md) holds the
    curl "$(aws cloudformation describe-stacks --stack-name vehibot-dev --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue" --output text)"
    ```
 
-Web chat: `cd web && pnpm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode. `VITE_ENV=dev` shows the DEV badge in the header (prod builds show none). To log in, send `/web` to the bot and type the code it replies with (valid 10 minutes, once). Browser calls need the page's origin in the `WebOrigins` template parameter (default `http://localhost:5173`).
+Web chat: `cd web && pnpm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode. `VITE_ENV=dev` shows the DEV badge in the header (prod builds show none). To log in, send `/web` to the bot and type the code it replies with (valid 10 minutes, once). The hosted page's CloudFront URL is the stack output `WebUrl` and is always allowed by CORS. In dev, extra origins go in the `WebOrigins` template parameter (comma-separated, default `http://localhost:5173`); prod allows only the hosted page.
 
 `make deploy` only targets dev. Prod is deployed from GitHub Actions with approval from the other team member.
 
@@ -147,10 +147,12 @@ Every check runs and passes before an environment changes. Both deploy workflows
 | CloudFormation pre-deployment validation | `sam deploy --no-execute-changeset` | Property syntax and resource name conflicts (fail); quota, S3 emptiness and Config recorder (warn). Read with `describe-events` |
 | Change-set report (`scripts/deploy_gate.py report`) | before executing | A replacement or removal of `Table` or `FieldKey`; shows validation results and changes in the job summary |
 | Smoke checks (`scripts/deploy_gate.py smoke`) | after executing | `GET /health` is 200 with `status` and `env` matching the deployed environment; motor, webhook and webchat exist with their env vars and the right `LOG_LEVEL` |
+| Canary (CodeDeploy, `AutoPublishAlias: live`) | prod, while executing | A new version that errors: 10% of traffic for 5 minutes, then the function's errors alarm rolls `live` back |
+| Web publish (`scripts/publish_web.sh`) | after the smoke checks | Builds `web/` against the stack's `ApiUrl`, syncs it to the web bucket, invalidates CloudFront and checks the page answers 200 |
 
-- **dev** (`deploy-dev.yml`): on every push to `main`. Creates the change set, reports, executes, smoke-checks.
-- **prod** (`deploy-prod.yml`): manual dispatch from `main` or a `v*` tag, in the GitHub `production` environment. The `plan` job checks drift, creates the change set and writes the report to the job summary; the `deploy` job, approved by the other team member, re-checks drift and executes **that** change set, then smoke-checks. The prod role trusts only `production` tokens, so GitHub asks for approval on both jobs.
-- What no gate can catch before a real deploy: runtime IAM and KMS behaviour (a role missing a permission, the boundary or a key policy denying a call). That is why dev deploys first on every merge, and why prod runs a canary once the `live` alias is in the template.
+- **dev** (`deploy-dev.yml`): on every push to `main`. Creates the change set, reports, executes (all functions move to `live` at once), smoke-checks and publishes the web page.
+- **prod** (`deploy-prod.yml`): manual dispatch from `main` or a `v*` tag, in the GitHub `production` environment. The `plan` job checks drift, creates the change set and writes the report to the job summary; the `deploy` job, approved by the other team member, re-checks drift and executes **that** change set, with the canary, then smoke-checks and publishes the web page (also when the stack has no changes). The prod role trusts only `production` tokens, so GitHub asks for approval on both jobs.
+- What no gate can catch before a real deploy: runtime IAM and KMS behaviour (a role missing a permission, the boundary or a key policy denying a call). That is why dev deploys first on every merge, and why prod runs a canary on the `live` alias.
 
 Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 
@@ -163,7 +165,7 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 | 2 Channel and data | SAM template, DynamoDB repository, webhook, dedupe, SQS | A message is stored | ✅ table, updates queue + DLQ, webhook and engine roles, DynamoDB repositories for every port (Francisco) · ✅ `POST /webhook` (secret check, dedupe, enqueue), engine worker on the queue, conversation store, Nova 2 Lite grant (Gerardo) |
 | 3 Register and query | Encryption, owner/vehicle/document use cases, tool-use loop | "Dame mis placas" works; only ciphertext stored | ✅ use cases behind the 12 chat tools (tested with fakes and live with Nova 2 Lite) · ✅ field key, KMS envelope cipher with cached data keys, audit entry on every reveal, wired into the engine (Francisco) · 🚧 end-to-end check in dev ("Dame mis placas", only ciphertext stored, audit item written) |
 | 4 Events and maintenance | Rules, GSI, reminders, event/odometer/plan tools | A reminder arrives unprompted | ✅ maintenance rules, sparse `GSI1`, event, odometer and plan tools (Stage 3) · 🚧 daily `reminders` function, EventBridge schedule, `reminders` and `scheduler` roles, user → Telegram link for unprompted messages, 7-day resend on documents (Francisco) · ⏳ first reminder received in dev |
-| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold · 🚧 `/chat/session` + `/chat` backend, `/web` login code (Gerardo) · 🚧 deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks (canary still to add); dev deploys from `main` are green · ⏳ S3 + CloudFront hosting |
+| 5 Polish and demo | Tests, alarms, costs, prod deploy with canary, web chat | Public page, video, clean repo | 🚧 web chat page scaffold · 🚧 `/chat/session` + `/chat` backend, `/web` login code (Gerardo) · ✅ deploy workflows with pre-deployment gates: cfn-guard, Access Analyzer, change-set validation report, prod drift check, smoke checks; dev deploys from `main` are green · 🚧 `live` alias on every function with CodeDeploy (`Canary10Percent5Minutes` in prod), errors alarm per function for rollback, DLQ and API 5xx alarms, S3 + CloudFront hosting published by the deploy workflows (Francisco; the bootstrap redeploy must come before the merge) · ⏳ first canary in prod, public page URL, cost summary, demo video |
 
 ## Security
 
@@ -177,7 +179,7 @@ Locally: `make guard` (needs cfn-guard) and `make policies` (needs `aws login`).
 | <img src="docs/assets/aws-icons/iam-permissions.svg" width="32" alt="IAM permissions"> | **Permissions boundary** | Every role carries `vehibot-boundary`, which also denies KMS calls without `app=vehibot`. CI checks it with cfn-guard and IAM Access Analyzer. |
 | <img src="docs/assets/aws-icons/iam-temporary-credential.svg" width="32" alt="IAM temporary security credential"> | **No long-lived AWS keys** | GitHub Actions deploys through OIDC roles (prod only from the approved `production` environment); people use `aws login` temporary credentials. |
 | <img src="docs/assets/aws-icons/ssm-parameter-store.svg" width="32" alt="Parameter Store"> | **Public repo, no secrets** | Bot tokens and the webhook secret live in Parameter Store as SecureString; the account id is resolved at run time. |
-| <img src="docs/assets/aws-icons/api-gateway.svg" width="32" alt="Amazon API Gateway"> | **Small public surface** | `GET /health` is the only unauthenticated route and reads no data. `/webhook` checks Telegram's secret header, `/chat` needs a bearer token. Every route is throttled. |
+| <img src="docs/assets/aws-icons/api-gateway.svg" width="32" alt="Amazon API Gateway"> | **Small public surface** | `GET /health` is the only unauthenticated route and reads no data. `/webhook` checks Telegram's secret header, `/chat` needs a bearer token. Every route is throttled. The web page's bucket is private; only its CloudFront distribution can read it (origin access control), over HTTPS with security headers. In prod, CORS allows only that page. |
 | <img src="docs/assets/aws-icons/cloudwatch-logs.svg" width="32" alt="Amazon CloudWatch Logs"> | **Clean logs** | Structured JSON with `userId` (internal ULID), never plates, VIN, policy numbers, tokens, Telegram ids or full user messages. |
 | <img src="docs/assets/aws-icons/cloudtrail.svg" width="32" alt="AWS CloudTrail"> | **Traceability** | `vehibot-trail` records management API activity; every item stores `createdBy`, `updatedBy`, `source` and `requestId`; prod deploys check drift first. |
 
