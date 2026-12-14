@@ -156,6 +156,21 @@ function Chat({ token, onExpired }: { token: string; onExpired: () => void }) {
   );
 }
 
+/**
+ * EnvBadge from the brand system: dev builds show DEV so nobody mistakes them for the real
+ * chat. Users of production see no badge, so any other value renders nothing.
+ * The value is VITE_ENV, set at build time (web/.env.example).
+ */
+function EnvBadge() {
+  if (String(import.meta.env.VITE_ENV ?? "").toLowerCase() !== "dev") return null;
+  return (
+    <span className="env-badge" title="Ambiente de desarrollo">
+      <span aria-hidden="true">Dev</span>
+      <span className="sr-only">Ambiente de desarrollo</span>
+    </span>
+  );
+}
+
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
 
@@ -168,9 +183,12 @@ export function App() {
   return (
     <main className="app">
       <header>
-        <h1>
-          Vehi<span>Bot</span>
-        </h1>
+        <div className="title">
+          <h1>
+            Vehi<span>Bot</span>
+          </h1>
+          <EnvBadge />
+        </div>
         <p>Tu copiloto para el auto: datos, documentos, servicios y recordatorios.</p>
         {DEMO && <span className="badge">Modo demo</span>}
       </header>
