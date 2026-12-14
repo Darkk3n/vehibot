@@ -66,6 +66,15 @@ curl -s "https://api.telegram.org/bot$TOKEN/setWebhook" --data-urlencode "url=$U
 curl -s "https://api.telegram.org/bot$TOKEN/getWebhookInfo"  # url matches, no last_error_message
 unset TOKEN SECRET
 ```
+- In @BotFather, `/setcommands` for each bot. `/web` is the only command the bot answers in code (everything else, `/start` included, goes to the model as a normal message):
+```
+web - Código para entrar al chat web
+```
+- After the **first** prod deploy, turn on the stack's termination protection. Neither the template nor the workflow sets it, and `vehibot-gha-prod` can't:
+```bash
+aws cloudformation update-termination-protection --enable-termination-protection --stack-name vehibot-prod --profile vehibot --region us-east-2
+aws cloudformation describe-stacks --stack-name vehibot-prod --profile vehibot --region us-east-2 --query "Stacks[0].EnableTerminationProtection"  # true
+```
 - Enable secret scanning and push protection (Settings → Code security).
 
 ## Guardrails from day 1
