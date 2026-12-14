@@ -393,6 +393,18 @@ Resources:
                 Effect: Allow
                 Action: lambda:GetFunctionConfiguration
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-dev-*
+              - Sid: WebUpload
+                # Publish the built web chat page and refresh CloudFront's copy.
+                Effect: Allow
+                Action: [s3:ListBucket, s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::vehibot-dev-web-${AWS::AccountId}
+                  - !Sub arn:${AWS::Partition}:s3:::vehibot-dev-web-${AWS::AccountId}/*
+              - Sid: WebInvalidate
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                # Distribution ids are random; an invalidation only refreshes cached copies.
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
               - Sid: PassExecRole
                 Effect: Allow
                 Action: iam:PassRole
@@ -506,7 +518,21 @@ Resources:
                   - cloudwatch:DescribeAlarms
                   - codedeploy:GetApplication
                   - codedeploy:GetDeploymentGroup
+                  - cloudfront:GetOriginAccessControl
+                  - cloudwatch:ListTagsForResource
                 Resource: "*"
+              - Sid: WebUpload
+                # Publish the built web chat page and refresh CloudFront's copy.
+                Effect: Allow
+                Action: [s3:ListBucket, s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::vehibot-prod-web-${AWS::AccountId}
+                  - !Sub arn:${AWS::Partition}:s3:::vehibot-prod-web-${AWS::AccountId}/*
+              - Sid: WebInvalidate
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                # Distribution ids are random; an invalidation only refreshes cached copies.
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
               - Sid: PassExecRole
                 Effect: Allow
                 Action: iam:PassRole
