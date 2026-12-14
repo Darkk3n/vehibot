@@ -51,6 +51,13 @@ header .title {
   gap: 12px;
 }
 
+/* Brand mark; the h1 that follows carries the name, so the image is decorative. */
+header .mark {
+  display: block;
+  flex-shrink: 0;
+  margin-right: -4px;
+}
+
 /* EnvBadge (brand system): ink on surface, dashed border, mono uppercase. */
 .env-badge {
   padding: 3px 10px;

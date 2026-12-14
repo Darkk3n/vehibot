@@ -190,6 +190,9 @@ export function App() {
     <main className="app">
       <header>
         <div className="title">
+          {/* The brand mark next to the live-text wordmark makes the full logo. favicon.svg is
+              the mark (docs/brand/gen.py) and switches to its dark version on its own. */}
+          <img className="mark" src="/favicon.svg" alt="" width={44} height={44} />
           <h1>
             Vehi<span>Bot</span>
           </h1>
