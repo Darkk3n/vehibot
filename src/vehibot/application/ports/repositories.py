@@ -31,10 +31,23 @@ class OwnerRepository(Protocol):
         ...
 
     def add(self, owner: Owner, telegram_id: int, ctx: RequestContext) -> Owner:
-        """Create the profile and its channel identity in one transaction."""
+        """Create the profile, its channel identity and the reverse Telegram link in one
+        transaction."""
         ...
 
     def update(self, owner: Owner, expected_version: int, ctx: RequestContext) -> Owner: ...
+
+    def telegram_chat_for(self, owner_id: UserId) -> int | None:
+        """The Telegram chat to message the owner unprompted (reminders); None if unlinked.
+
+        The value is never logged or written to audit fields.
+        """
+        ...
+
+    def link_telegram(self, owner_id: UserId, telegram_id: int, ctx: RequestContext) -> None:
+        """Write the reverse Telegram link if it is missing (owners registered before it
+        existed). Idempotent; never overwrites an existing link."""
+        ...
 
 
 class VehicleRepository(Protocol):
@@ -97,6 +110,9 @@ class PlanRepository(Protocol):
         ...
 
 
+DueItem = MaintenancePlan | InsurancePolicy | RegistrationCard
+
+
 class DueItemsQuery(Protocol):
     """The one cross-owner read: sparse GSI1, used only by the reminders function."""
 
@@ -105,3 +121,17 @@ class DueItemsQuery(Protocol):
     def documents_due_between(
         self, start: date, end: date
     ) -> Sequence[InsurancePolicy | RegistrationCard]: ...
+
+    def current(self, item: DueItem) -> DueItem | None:
+        """The item as stored now (consistent read of the base table), or None if it is gone.
+
+        GSI1 is eventually consistent: re-read before acting on what the index returned.
+        """
+        ...
+
+    def mark_notified(self, item: DueItem, on: date, ctx: RequestContext) -> None:
+        """Set only `lastNotifiedOn` (`ultimo_aviso`), with the item's version as read.
+
+        Raises `VersionConflictError` if it changed meanwhile and `NotFoundError` if it is gone.
+        """
+        ...

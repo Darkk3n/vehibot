@@ -2,6 +2,8 @@
 
 from datetime import date
 
+from vehibot.domain.value_objects.enums import MaintenanceKind
+
 _MONTHS = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
     "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
@@ -22,3 +24,12 @@ def format_long_date(value: date) -> str:
 def format_km(value: int) -> str:
     """`85,300 km` (Mexico uses a comma for thousands)."""
     return f"{value:,} km"
+
+
+KIND_LABELS: dict[MaintenanceKind, str] = {
+    MaintenanceKind.OIL_CHANGE: "cambio de aceite",
+    MaintenanceKind.MAJOR_SERVICE: "servicio mayor",
+    MaintenanceKind.TIRE_ROTATION: "rotación de llantas",
+    MaintenanceKind.TIRE_REPLACEMENT: "cambio de llantas",
+    MaintenanceKind.BATTERY: "batería",
+}

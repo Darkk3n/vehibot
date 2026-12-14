@@ -6,12 +6,15 @@ Sensitive fields are stored as the SealedValue ciphertext; nothing here decrypts
 """
 
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vehibot.application.errors import AlreadyExistsError
 from vehibot.application.ports.context import RequestContext
+from vehibot.application.ports.repositories import DueItem
 from vehibot.domain.entities.documents import InsurancePolicy, RegistrationCard
 from vehibot.domain.entities.event import ServiceEvent
 from vehibot.domain.entities.owner import Owner
@@ -39,6 +42,11 @@ def profile_key(owner_id: UserId) -> Key:
 
 def channel_key(telegram_id: int) -> Key:
     return Key(f"CHANNEL#telegram#{telegram_id}", "IDENTITY")
+
+
+def telegram_link_key(owner_id: UserId) -> Key:
+    """Reverse of the channel identity: lets reminders find the owner's chat."""
+    return Key(user_pk(owner_id), "CHANNEL#telegram")
 
 
 def vehicle_key(owner_id: UserId, vehicle_id: VehicleId) -> Key:
@@ -105,6 +113,9 @@ def _km_value(value: Kilometers | None) -> int | None:
 class DynamoOwnerRepository:
     def __init__(self, table: DynamoTable) -> None:
         self._table = table
+        # Owners whose Telegram link is known to exist, per Lambda container, so the backfill
+        # costs one read per owner and container instead of one per message.
+        self._linked: set[UserId] = set()
 
     def get(self, owner_id: UserId) -> Owner | None:
         item = self._table.get(profile_key(owner_id))
@@ -127,16 +138,35 @@ class DynamoOwnerRepository:
                     {"entity": "channel_identity", "userId": str(owner.user_id)},
                     created_by,
                 ),
+                Put(telegram_link_key(owner.user_id), _link_attributes(telegram_id), created_by),
             ],
             ctx,
         )
         return _with_version(owner, 1)
+
+    def telegram_chat_for(self, owner_id: UserId) -> int | None:
+        item = self._table.get(telegram_link_key(owner_id))
+        return int(item["telegramId"]) if item is not None else None
+
+    def link_telegram(self, owner_id: UserId, telegram_id: int, ctx: RequestContext) -> None:
+        if owner_id in self._linked:
+            return
+        key = telegram_link_key(owner_id)
+        if self._table.get(key) is None:
+            with suppress(AlreadyExistsError):  # another message linked it first
+                self._table.create(key, _link_attributes(telegram_id), ctx)
+        self._linked.add(owner_id)
 
     def update(self, owner: Owner, expected_version: int, ctx: RequestContext) -> Owner:
         version = self._table.update(
             profile_key(owner.user_id), _owner_attributes(owner), expected_version, ctx
         )
         return _with_version(owner, version)
+
+
+def _link_attributes(telegram_id: int) -> dict[str, object]:
+    # A private chat's id is the user's id, so this is also where reminders are sent.
+    return {"entity": "channel_link", "channel": "telegram", "telegramId": telegram_id}
 
 
 def _owner_attributes(owner: Owner) -> dict[str, object]:
@@ -243,6 +273,7 @@ class DynamoDocumentRepository:
             "policy_number_ct": policy.number.ciphertext,
             "startsOn": policy.starts_on.isoformat(),
             "expiresOn": policy.expires_on.isoformat(),
+            "lastNotifiedOn": _iso(policy.last_notified_on),
             **_gsi1(policy.expires_on, policy.owner_id, policy.vehicle_id),
         }
         key = policy_key(policy.owner_id, policy.vehicle_id)
@@ -261,6 +292,7 @@ class DynamoDocumentRepository:
             "registration_number_ct": card.number.ciphertext,
             "issuedOn": _iso(card.issued_on),
             "expiresOn": _iso(card.expires_on),
+            "lastNotifiedOn": _iso(card.last_notified_on),
             **_gsi1(card.expires_on, card.owner_id, card.vehicle_id),
         }
         key = registration_key(card.owner_id, card.vehicle_id)
@@ -293,6 +325,7 @@ def _policy(item: dict[str, Any]) -> InsurancePolicy:
         number=SealedValue(SensitiveField.POLICY_NUMBER, item["policy_number_ct"]),
         starts_on=date.fromisoformat(item["startsOn"]),
         expires_on=date.fromisoformat(item["expiresOn"]),
+        last_notified_on=_day(item, "lastNotifiedOn"),
         version=item["version"],
     )
 
@@ -305,6 +338,7 @@ def _registration(item: dict[str, Any]) -> RegistrationCard:
         number=SealedValue(SensitiveField.REGISTRATION_NUMBER, item["registration_number_ct"]),
         issued_on=_day(item, "issuedOn"),
         expires_on=_day(item, "expiresOn"),
+        last_notified_on=_day(item, "lastNotifiedOn"),
         version=item["version"],
     )
 
@@ -425,8 +459,27 @@ class DynamoDueItemsQuery:
                 found.append(_registration(item))
         return found
 
+    def current(self, item: DueItem) -> DueItem | None:
+        stored = self._table.get(_due_key(item))  # consistent read
+        if stored is None:
+            return None
+        if isinstance(item, MaintenancePlan):
+            return _plan(stored)
+        return _policy(stored) if isinstance(item, InsurancePolicy) else _registration(stored)
+
+    def mark_notified(self, item: DueItem, on: date, ctx: RequestContext) -> None:
+        self._table.update(_due_key(item), {"lastNotifiedOn": on.isoformat()}, item.version, ctx)
+
     def _due(self, start: date, end: date) -> list[dict[str, Any]]:
         return self._table.query_due(start.isoformat(), f"{end.isoformat()}#~")
+
+
+def _due_key(item: DueItem) -> Key:
+    if isinstance(item, MaintenancePlan):
+        return plan_key(item.owner_id, item.vehicle_id, item.kind)
+    if isinstance(item, InsurancePolicy):
+        return policy_key(item.owner_id, item.vehicle_id)
+    return registration_key(item.owner_id, item.vehicle_id)
 
 
 def _with_version[T: (Owner, Vehicle, InsurancePolicy, RegistrationCard, MaintenancePlan)](

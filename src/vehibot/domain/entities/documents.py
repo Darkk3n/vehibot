@@ -9,7 +9,10 @@ from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
 
 @dataclass(frozen=True, slots=True)
 class InsurancePolicy:
-    """One current policy per vehicle (póliza de seguro)."""
+    """One current policy per vehicle (póliza de seguro).
+
+    `last_notified_on` is `ultimo_aviso` for its expiry reminder (not resent within 7 days).
+    """
 
     owner_id: UserId
     vehicle_id: VehicleId
@@ -17,6 +20,7 @@ class InsurancePolicy:
     number: SealedValue
     starts_on: date
     expires_on: date
+    last_notified_on: date | None = None
     version: int = 0
 
     def __post_init__(self) -> None:
@@ -40,6 +44,7 @@ class RegistrationCard:
     number: SealedValue
     issued_on: date | None = None
     expires_on: date | None = None
+    last_notified_on: date | None = None
     version: int = 0
 
     def __post_init__(self) -> None:

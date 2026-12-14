@@ -88,6 +88,11 @@ class HandleTelegramMessage:
             owner = self._owners.find_by_telegram_id(message.sender_id)
             user_id = owner.user_id if owner else None
             ctx = replace(ctx, actor=user_id)
+            # Reminders are sent to the user's id, which is a chat only in a private chat with
+            # the bot. So registration and the reminder link happen only there.
+            private = message.chat_id == message.sender_id
+            if owner is not None and private:
+                self._ensure_reminder_link(owner.user_id, message.sender_id, ctx)
             if is_web_command(message.text):
                 # Answered in code, not by the model: the code never enters a prompt or the
                 # stored conversation.
@@ -112,7 +117,7 @@ class HandleTelegramMessage:
                     text=message.text,
                     owner_id=user_id,
                     owner_name=owner.display_name if owner else None,
-                    telegram_id=message.sender_id,
+                    telegram_id=message.sender_id if private else None,
                 ),
                 ctx,
             )
@@ -141,6 +146,22 @@ class HandleTelegramMessage:
             updateId=ctx.update_id,
             durationMs=round((time.monotonic() - started) * 1000),
         )
+
+    def _ensure_reminder_link(self, owner_id: UserId, sender_id: int, ctx: RequestContext) -> None:
+        """Owners registered before the reverse link existed get it on their next message.
+        A failure here must not cost the user their answer: it is retried next time."""
+        try:
+            self._owners.link_telegram(owner_id, sender_id, ctx)
+        except Exception as exc:
+            self._logger.warning(
+                "reminder link not written",
+                action="link_telegram",
+                userId=str(owner_id),
+                source=ctx.source.value,
+                requestId=ctx.request_id,
+                updateId=ctx.update_id,
+                errorType=type(exc).__name__,
+            )
 
     def _apologize(self, chat_id: int, ctx: RequestContext) -> None:
         try:
