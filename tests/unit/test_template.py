@@ -4,9 +4,11 @@ import copy
 from pathlib import Path
 from typing import Any
 
+import boto3
 import pytest
 from cfnlint.decode import decode
-from samtranslator.translator.transform import transform
+from samtranslator.parser.parser import Parser
+from samtranslator.translator.translator import Translator
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "template.yaml"
 
@@ -107,13 +109,10 @@ def _sam_cors(template: dict[str, Any]) -> Any:
     for resource in doc["Resources"].values():
         if resource.get("Type") == "AWS::Serverless::Function":
             resource.setdefault("Properties", {})["CodeUri"] = "s3://bucket/key.zip"
-    out = transform(doc, {"Env": "dev"}, _NoManagedPolicies())
+    # Explicit Region and no credentials: the transform must not depend on the environment.
+    translator = Translator({}, Parser(), boto_session=boto3.Session(region_name="us-east-2"))
+    out = translator.translate(doc, parameter_values={"Env": "dev"})
     return out["Resources"]["HttpApi"]["Properties"]["Body"]["x-amazon-apigateway-cors"]
-
-
-class _NoManagedPolicies:
-    def load(self) -> dict[str, str]:
-        return {}
 
 
 def test_sam_writes_a_complete_cors_block_for_each_env(template: dict[str, Any]) -> None:
