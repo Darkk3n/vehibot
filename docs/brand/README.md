@@ -16,7 +16,7 @@ A chat bubble with a gauge inside. The bubble is the bot, on whatever channel yo
 | `logos/vehibot-avatar-dev.svg` | Profile picture of the dev test bot ("VehiBot DEV") |
 | `telegram/*.png` | The two avatars at 512 × 512 for Telegram (BotFather `/setuserpic`) |
 | `icons/*.svg`, `icons/dark/*.svg` | Outline icons, 24px grid, 1.75 stroke, in light and dark `ink` |
-| `../../web/public/favicon.svg`, `apple-touch-icon.png` | Web chat favicon (follows the browser's light or dark mode) and its PNG fallback for iOS and older Safari |
+| `../../web/public/favicon.svg`, `apple-touch-icon.png` | Web chat favicon (follows the browser's light or dark mode) and its PNG fallback for iOS and older Safari. `favicon.svg` is also the mark in the web chat header |
 
 Rules: don't recolour, rotate, mirror (the tail stays bottom-left), outline or add shadows; don't put the mark on amber. Telegram and WhatsApp logos are other companies' marks: use only their official files, never redrawn.
 
