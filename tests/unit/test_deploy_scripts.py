@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -197,11 +198,53 @@ def test_report_without_change_set_uses_latest_failed_operation() -> None:
 # ----------------------------------------------------------------------------- drift
 
 
+def _role_drift(
+    role: str = "vehibot-prod-motor-role",
+    policy: str = "field-key",
+    diff_type: str = "ADD",
+    path: str = "/Policies/0",
+) -> dict[str, Any]:
+    """A role that drift detection reports as MODIFIED because of an inline policy."""
+    return {
+        "LogicalResourceId": "MotorRole",
+        "ResourceType": "AWS::IAM::Role",
+        "PhysicalResourceId": role,
+        "StackResourceDriftStatus": "MODIFIED",
+        "PropertyDifferences": [
+            {
+                "PropertyPath": path,
+                "DifferenceType": diff_type,
+                "ExpectedValue": "null",
+                "ActualValue": json.dumps({"PolicyName": policy, "PolicyDocument": "{}"}),
+            }
+        ],
+    }
+
+
+def _role_policy(
+    status: str = "IN_SYNC", role: str = "vehibot-prod-motor-role", policy: str = "field-key"
+) -> dict[str, Any]:
+    """The stack's own AWS::IAM::RolePolicy that attaches `policy` to `role`."""
+    return {
+        "LogicalResourceId": "MotorFieldKeyPolicy",
+        "ResourceType": "AWS::IAM::RolePolicy",
+        "PhysicalResourceId": f"{policy}|{role}",
+        "StackResourceDriftStatus": status,
+        "ExpectedProperties": json.dumps({"RoleName": role, "PolicyName": policy}),
+    }
+
+
 class DriftCfn:
-    def __init__(self, drift_status: str = "IN_SYNC", exists: bool = True) -> None:
+    def __init__(
+        self,
+        drift_status: str = "IN_SYNC",
+        exists: bool = True,
+        resources: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.drift_status = drift_status
         self.exists = exists
         self.polls = 0
+        self.resources = resources
 
     def describe_stacks(self, **kwargs: Any) -> dict[str, Any]:
         if not self.exists:
@@ -218,6 +261,8 @@ class DriftCfn:
         return {"DetectionStatus": "DETECTION_COMPLETE", "StackDriftStatus": self.drift_status}
 
     def describe_stack_resource_drifts(self, **kwargs: Any) -> dict[str, Any]:
+        if self.resources is not None:
+            return {"StackResourceDrifts": self.resources}
         return {
             "StackResourceDrifts": [
                 {
@@ -244,6 +289,64 @@ def test_drift_detected_fails(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_drift_on_missing_stack_passes() -> None:
     assert gate.cmd_drift(DriftCfn(exists=False), _args(), sleep=_no_sleep) == 0
+
+
+def test_drift_ignores_inline_policy_from_in_sync_role_policy(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # What vehibot-prod reported on the v1.1 deploy: the field-key grant is a separate
+    # AWS::IAM::RolePolicy, so drift detection lists it on the role as an ADD.
+    cfn = DriftCfn("DRIFTED", resources=[_role_drift(), _role_policy()])
+    assert gate.cmd_drift(cfn, _args(), sleep=_no_sleep) == 0
+    out = capsys.readouterr().out
+    assert "ignored: MotorRole" in out
+    assert "has drifted" not in out
+
+
+@pytest.mark.parametrize(
+    "resources",
+    [
+        # The stack's RolePolicy was itself changed outside the template.
+        [_role_drift(), _role_policy(status="MODIFIED")],
+        # Someone added an inline policy the stack doesn't own.
+        [_role_drift(policy="console-extra"), _role_policy()],
+        # The RolePolicy attaches to another role.
+        [_role_drift(), _role_policy(role="vehibot-prod-webchat-role")],
+        # An inline policy was removed or edited, not just listed.
+        [_role_drift(diff_type="REMOVE"), _role_policy()],
+        [_role_drift(diff_type="NOT_EQUAL"), _role_policy()],
+        # Something other than inline policies changed on the role.
+        [_role_drift(path="/AssumeRolePolicyDocument/Statement/0"), _role_policy()],
+        # No RolePolicy in the stack at all.
+        [_role_drift()],
+    ],
+)
+def test_drift_on_roles_still_blocks(resources: list[dict[str, Any]]) -> None:
+    cfn = DriftCfn("DRIFTED", resources=resources)
+    assert gate.cmd_drift(cfn, _args(), sleep=_no_sleep) == 1
+
+
+@pytest.mark.parametrize("stack_status", ["DRIFTED", "UNKNOWN", "NOT_CHECKED"])
+def test_drift_not_in_sync_without_resource_drifts_still_blocks(stack_status: str) -> None:
+    # Nothing to excuse, so no proof the stack is clean: fail closed as before.
+    cfn = DriftCfn(stack_status, resources=[_role_policy()])
+    assert gate.cmd_drift(cfn, _args(), sleep=_no_sleep) == 1
+
+
+def test_drift_blocks_real_drift_next_to_an_ignored_echo(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    table = {
+        "LogicalResourceId": "Table",
+        "ResourceType": "AWS::DynamoDB::Table",
+        "StackResourceDriftStatus": "MODIFIED",
+        "PropertyDifferences": [{"PropertyPath": "/BillingMode", "DifferenceType": "NOT_EQUAL"}],
+    }
+    cfn = DriftCfn("DRIFTED", resources=[_role_drift(), _role_policy(), table])
+    assert gate.cmd_drift(cfn, _args(), sleep=_no_sleep) == 1
+    out = capsys.readouterr().out
+    assert "MODIFIED Table /BillingMode" in out
+    assert "MODIFIED MotorRole" not in out
 
 
 # --------------------------------------------------------------------------- execute

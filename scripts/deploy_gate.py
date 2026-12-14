@@ -6,7 +6,9 @@ Subcommands (all exit non-zero when the gate fails):
            pre-deployment validation results (DescribeEvents), its status and its
            changes. Fails on FAIL-mode validation, a FAILED change set, or a replacement
            or removal of a protected resource (the table and the field key by default).
-  drift    Run drift detection on the stack and fail if anything drifted.
+  drift    Run drift detection on the stack and fail if anything drifted. A role whose only
+           difference is inline policies attached by this stack's own in-sync
+           AWS::IAM::RolePolicy resources is not drift (CloudFormation reports those as ADD).
   execute  Execute a reviewed change set and wait for the stack to settle.
   smoke    After a deploy: GET /health returns 200 with `status` and the deployed `env`, and
            the motor, webhook, webchat and reminders functions exist with the expected environment
@@ -263,18 +265,75 @@ def cmd_drift(
     if status.get("StackDriftStatus") == "IN_SYNC":
         _out(f"{args.stack}: no drift.")
         return 0
-    drifts = _paged(
-        cfn.describe_stack_resource_drifts,
-        "StackResourceDrifts",
-        StackName=args.stack,
-        StackResourceDriftStatusFilters=["MODIFIED", "DELETED"],
-    )
+    every = _paged(cfn.describe_stack_resource_drifts, "StackResourceDrifts", StackName=args.stack)
+    drifted = [d for d in every if d.get("StackResourceDriftStatus") in {"MODIFIED", "DELETED"}]
+    stack_policies = _in_sync_role_policies(every)
+    real = [d for d in drifted if not _is_stack_role_policy_echo(d, stack_policies)]
+    for d in drifted:
+        if d not in real:
+            _out(
+                f"  ignored: {d['LogicalResourceId']} lists inline policies that this stack "
+                "attaches as separate AWS::IAM::RolePolicy resources (in sync)"
+            )
+    # Pass only when drift was reported on resources and every one of them was an echo. A
+    # DRIFTED/UNKNOWN stack with no resource listed is not proof of no drift: keep failing.
+    if drifted and not real:
+        _out(f"{args.stack}: no drift (only role-policy echoes, see above).")
+        return 0
     _out(f"{args.stack} has drifted ({status.get('StackDriftStatus')}):")
-    for d in drifts:
+    for d in real:
         paths = ", ".join(p.get("PropertyPath", "") for p in d.get("PropertyDifferences", []))
         _out(f"  {d['StackResourceDriftStatus']} {d['LogicalResourceId']} {paths}")
     _out("Fix the drift through a PR (or revert the console change) before deploying.")
     return 1
+
+
+_INLINE_POLICY_PATH = re.compile(r"^/Policies/\d+$")
+
+
+def _in_sync_role_policies(drifts: Iterable[dict[str, Any]]) -> set[tuple[str, str]]:
+    """(role name, policy name) of every AWS::IAM::RolePolicy in the stack that is IN_SYNC."""
+    found: set[tuple[str, str]] = set()
+    for d in drifts:
+        if d.get("ResourceType") != "AWS::IAM::RolePolicy":
+            continue
+        if d.get("StackResourceDriftStatus") != "IN_SYNC":
+            continue
+        expected = json.loads(d.get("ExpectedProperties") or "{}")
+        role, name = expected.get("RoleName"), expected.get("PolicyName")
+        if isinstance(role, str) and isinstance(name, str):
+            found.add((role, name))
+    return found
+
+
+def _is_stack_role_policy_echo(drift: dict[str, Any], stack_policies: set[tuple[str, str]]) -> bool:
+    """True when a role's only drift is inline policies the stack itself attached.
+
+    Drift detection compares a role with its own `Policies` property, so an inline policy that
+    a separate AWS::IAM::RolePolicy resource attaches shows up on the role as an ADD. That is
+    not drift when the RolePolicy resource is in sync (its document matches the template). Any
+    other difference on the role, or a policy name no RolePolicy of this stack owns, is drift.
+    """
+    if drift.get("ResourceType") != "AWS::IAM::Role":
+        return False
+    if drift.get("StackResourceDriftStatus") != "MODIFIED":
+        return False
+    differences = drift.get("PropertyDifferences") or []
+    if not differences:
+        return False
+    role = drift.get("PhysicalResourceId", "")
+    for diff in differences:
+        if diff.get("DifferenceType") != "ADD":
+            return False
+        if not _INLINE_POLICY_PATH.match(diff.get("PropertyPath", "")):
+            return False
+        try:
+            actual = json.loads(diff.get("ActualValue") or "")
+        except ValueError:
+            return False
+        if not isinstance(actual, dict) or (role, actual.get("PolicyName")) not in stack_policies:
+            return False
+    return True
 
 
 # -------------------------------------------------------------------------- execute
