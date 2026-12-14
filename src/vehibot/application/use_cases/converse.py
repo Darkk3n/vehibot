@@ -183,7 +183,10 @@ class Converse:
                 updateId=ctx.update_id,
                 errorType=type(exc).__name__,
             )
-        final = vault.reveal_in(reply, self._cipher, ctx, REVEAL_PURPOSE)
+        # The model sometimes echoes a value the user just typed ("guardé la placa ABC123D")
+        # although the prompt says not to. Remove those before sending; markers for values the
+        # user asked to see are revealed after, so they still show.
+        final = vault.reveal_in(redact(reply, sensitive), self._cipher, ctx, REVEAL_PURPOSE)
         self._logger.info(
             "converse",
             action="converse",
