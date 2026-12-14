@@ -96,7 +96,7 @@ infra/guard/           cfn-guard rules for both templates
 template.yaml          workload stack (vehibot-dev / vehibot-prod)
 scripts/               deploy gates and IAM policy validation
 web/                   React (Vite) chat page
-docs/                  architecture, data model, prerequisites, ADRs, assets (diagram, AWS icons)
+docs/                  architecture, data model, prerequisites, ADRs, assets (diagram, AWS icons), brand (logos, bot avatars, icons)
 tests/{unit,integration}/
 ```
 
@@ -130,7 +130,7 @@ AWS icons: [`docs/assets/aws-icons/`](docs/assets/aws-icons/README.md) holds the
    curl "$(aws cloudformation describe-stacks --stack-name vehibot-dev --profile vehibot --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue" --output text)"
    ```
 
-Web chat: `cd web && pnpm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode. To log in, send `/web` to the bot and type the code it replies with (valid 10 minutes, once). Browser calls need the page's origin in the `WebOrigins` template parameter (default `http://localhost:5173`).
+Web chat: `cd web && pnpm install`, then `make web`. Without `VITE_API_URL` (see `web/.env.example`) it runs in demo mode. `VITE_ENV=dev` shows the DEV badge in the header (prod builds show none). To log in, send `/web` to the bot and type the code it replies with (valid 10 minutes, once). Browser calls need the page's origin in the `WebOrigins` template parameter (default `http://localhost:5173`).
 
 `make deploy` only targets dev. Prod is deployed from GitHub Actions with approval from the other team member.
 

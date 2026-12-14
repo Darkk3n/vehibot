@@ -45,6 +45,40 @@ body {
   gap: 16px;
 }
 
+header .title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* EnvBadge (brand system): ink on surface, dashed border, mono uppercase. */
+.env-badge {
+  padding: 3px 10px;
+  border: 1px dashed var(--ink);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+/* Text for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 header h1 {
   margin: 0;
   font-size: 1.75rem;
