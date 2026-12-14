@@ -51,6 +51,7 @@ gh variable set AWS_PROD_ROLE_ARN --env production --body "arn:aws:iam::<account
 
 ## 6. Secrets and security
 - Create two bots in @BotFather (test and demo). Request Bedrock access.
+- Give each bot its profile picture: in @BotFather send `/setuserpic`, pick the bot and send the PNG as a photo (not as a file). The demo (prod) bot uses `docs/brand/telegram/vehibot-avatar-512.png`, the test (dev) bot `docs/brand/telegram/vehibot-avatar-dev-512.png`. It isn't part of any deploy, so a new bot shows no picture until this is done.
 - Store a token and a webhook secret for each environment (`dev`, `prod`):
 ```bash
 aws ssm put-parameter --name /vehibot/<env>/telegram/token --type SecureString --value "<token>"
