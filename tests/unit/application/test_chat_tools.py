@@ -354,6 +354,21 @@ def test_older_service_is_recorded_without_moving_the_plan_back(w: World) -> Non
     assert "plan_reiniciado" not in outcome.content and len(w.events.items) == 2
 
 
+def test_pending_states_its_scope_and_unregistered_documents(w: World) -> None:
+    w.vocho()
+    empty = w.run("consultar_pendientes").content
+    assert "verificación" in str(empty["no_incluye"]) and "tenencia" in str(empty["no_incluye"])
+    assert empty["documentos_sin_registrar"] == [
+        {"alias": "Vocho", "faltan": ["póliza de seguro", "tarjeta de circulación"]}
+    ]
+    w.run("guardar_poliza", alias="Vocho", aseguradora="GNP", numero="POL-1",
+          inicio="2026-01-01", fin="2027-06-30")  # fmt: skip
+    after = w.run("consultar_pendientes").content
+    assert after["documentos_sin_registrar"] == [
+        {"alias": "Vocho", "faltan": ["tarjeta de circulación"]}
+    ]
+
+
 def test_pending_covers_plans_by_date_and_km_and_documents(w: World) -> None:
     w.vocho()
     assert w.run("consultar_pendientes").content["pendientes"] == []

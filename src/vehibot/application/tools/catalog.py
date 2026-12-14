@@ -367,7 +367,8 @@ TOOLS: tuple[ToolDefinition, ...] = (
     ToolDefinition(
         _spec(
             "consultar_pendientes",
-            "Mantenimientos y documentos vencidos o por vencer. Sin alias, de todos los vehículos.",
+            "Mantenimientos, póliza y tarjeta de circulación vencidos o por vencer. No sabe "
+            "nada de verificación, tenencia ni multas. Sin alias, de todos los vehículos.",
             _schema({"alias": _ALIAS}),
         ),
         lambda a: GetPending(optional_text(a, "alias", max_len=30)),

@@ -53,6 +53,8 @@ from vehibot.domain.value_objects.ids import EventId, UserId, VehicleId
 from vehibot.domain.value_objects.measures import Kilometers
 from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
 
+PENDING_SCOPE = "mantenimientos, póliza de seguro y tarjeta de circulación"
+NOT_TRACKED = "verificación, tenencia, multas: VehiBot no las registra; no hay datos de ellas"
 NO_VEHICLES = "El usuario no tiene vehículos registrados. Ofrece registrar uno."
 EVENT_SCAN_LIMIT = 500  # per vehicle; enough to find the latest service of a kind
 
@@ -471,6 +473,7 @@ class ChatTools:
         today = self._today()
         horizon = today + timedelta(days=REMINDER_WINDOW_DAYS)
         items: list[dict[str, object]] = []
+        missing: list[dict[str, object]] = []
         for v in vehicles:
             known = _known_odometer(v)
             for plan in self._plans.list_for_vehicle(owner_id, v.vehicle_id):
@@ -502,6 +505,13 @@ class ChatTools:
                     }
                 )
             card = self._documents.get_registration(owner_id, v.vehicle_id)
+            absent = [
+                label
+                for label, doc in (("póliza de seguro", policy), ("tarjeta de circulación", card))
+                if doc is None
+            ]
+            if absent:
+                missing.append({"alias": v.alias, "faltan": absent})
             if card and card.expires_on and card.expires_on <= horizon:
                 items.append(
                     {
@@ -512,11 +522,19 @@ class ChatTools:
                         "vencido": card.expires_on < today,
                     }
                 )
+        # Spelled out in the result: the model trusts it more than the prompt, and an empty
+        # list must not read as "verificación, tenencia and fines are up to date".
+        # A document that isn't registered can't be "up to date": say which ones are missing.
+        scope: dict[str, object] = {"incluye": PENDING_SCOPE, "no_incluye": NOT_TRACKED}
+        if missing:
+            scope["documentos_sin_registrar"] = missing
         if not items:
             return ToolOutcome.ok(
-                pendientes=[], nota=f"Nada pendiente en los próximos {REMINDER_WINDOW_DAYS} días."
+                pendientes=[],
+                nota=f"Nada pendiente en los próximos {REMINDER_WINDOW_DAYS} días.",
+                **scope,
             )
-        return ToolOutcome.ok(pendientes=items)
+        return ToolOutcome.ok(pendientes=items, **scope)
 
     def set_plan(self, cmd: SetPlan, call: ToolCallContext) -> ToolOutcome:
         owner_id = _owner(call)
