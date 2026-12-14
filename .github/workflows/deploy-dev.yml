@@ -7,7 +7,7 @@ name: deploy-dev
 #      on change-set creation; FAIL-mode findings leave the change set FAILED
 #   4. change-set report: validation events, changes, no replacement/removal of the
 #      table or the field key
-#   5. execute, then smoke checks (/health, motor, webhook and webchat functions)
+#   5. execute, then smoke checks (/health, motor, webhook, webchat and reminders functions)
 on:
   push:
     branches: [main]

@@ -47,6 +47,12 @@ class Owners:
     def update(self, owner: Owner, expected_version: int, ctx: RequestContext) -> Owner:
         raise NotImplementedError
 
+    def telegram_chat_for(self, owner_id: UserId) -> int | None:
+        return next((t for t, u in self.by_telegram.items() if u == owner_id), None)
+
+    def link_telegram(self, owner_id: UserId, telegram_id: int, ctx: RequestContext) -> None:
+        self.by_telegram.setdefault(telegram_id, owner_id)
+
 
 class Vehicles:
     def __init__(self) -> None:

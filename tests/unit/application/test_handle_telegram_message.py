@@ -11,19 +11,27 @@ from vehibot.application.use_cases.handle_telegram_message import (
 )
 from vehibot.domain.entities.owner import Owner
 from vehibot.domain.value_objects.enums import Source
+from vehibot.domain.value_objects.ids import UserId
 
 CTX = RequestContext(source=Source.TELEGRAM, request_id="req-1", update_id=900)
-MESSAGE = TelegramMessage(chat_id=42, sender_id=4242, text="¿qué carros tengo?")
+MESSAGE = TelegramMessage(chat_id=4242, sender_id=4242, text="¿qué carros tengo?")  # private
 
 
 class FakeOwners:
     def __init__(self, owner: Owner | None) -> None:
         self.owner = owner
         self.lookups: list[int] = []
+        self.links: list[tuple[UserId, int]] = []
+        self.link_error: Exception | None = None
 
     def find_by_telegram_id(self, telegram_id: int) -> Owner | None:
         self.lookups.append(telegram_id)
         return self.owner
+
+    def link_telegram(self, owner_id: UserId, telegram_id: int, ctx: RequestContext) -> None:
+        if self.link_error is not None:
+            raise self.link_error
+        self.links.append((owner_id, telegram_id))
 
 
 class FakeOnce:
@@ -67,6 +75,7 @@ def run(
     once: FakeOnce | None = None,
     message: TelegramMessage = MESSAGE,
     issued: list[str] | None = None,
+    owners: FakeOwners | None = None,
 ) -> tuple[FakeChannel, FakeLogger]:
     issued = issued if issued is not None else []
 
@@ -77,7 +86,7 @@ def run(
     channel = channel or FakeChannel()
     logger = FakeLogger()
     handle = HandleTelegramMessage(
-        FakeOwners(owner),  # type: ignore[arg-type]
+        owners or FakeOwners(owner),  # type: ignore[arg-type]
         once or FakeOnce(),
         engine,
         channel,
@@ -93,14 +102,14 @@ def test_known_owner_is_passed_to_the_engine_and_reply_sent() -> None:
     channel, logger = run(Owner(OWNER, "Ana"), engine)
     request, ctx = engine.calls[0]
     assert request == ConverseRequest(
-        conversation_id="telegram#42",
+        conversation_id="telegram#4242",
         text=MESSAGE.text,
         owner_id=OWNER,
         owner_name="Ana",
         telegram_id=4242,
     )
     assert ctx.actor == OWNER and ctx.update_id == 900
-    assert channel.sent == [(42, "Tienes el Vocho.")]
+    assert channel.sent == [(4242, "Tienes el Vocho.")]
     level, _, fields = logger.records[-1]
     assert level == "INFO" and fields["userId"] == str(OWNER)
 
@@ -111,13 +120,13 @@ def test_unknown_sender_goes_to_the_engine_unregistered() -> None:
     request, ctx = engine.calls[0]
     assert request.owner_id is None and request.telegram_id == 4242
     assert ctx.actor is None
-    assert channel.sent == [(42, "¡Listo, ya te registré!")]
+    assert channel.sent == [(4242, "¡Listo, ya te registré!")]
     assert logger.records[-1][2]["userId"] == str(NEW_OWNER)
 
 
 def test_engine_failure_sends_an_apology_and_logs_without_the_message() -> None:
     channel, logger = run(Owner(OWNER, "Ana"), FakeEngine(RuntimeError("bedrock throttled")))
-    assert channel.sent == [(42, ERROR_REPLY)]
+    assert channel.sent == [(4242, ERROR_REPLY)]
     level, _, fields = logger.records[-1]
     assert level == "ERROR" and fields["errorType"] == "RuntimeError"
     assert "stack" in fields
@@ -153,11 +162,11 @@ def test_web_command_gives_a_code_without_the_model() -> None:
     engine = FakeEngine(ConverseResult("no", OWNER, 1))
     issued: list[str] = []
     channel, logger = run(
-        Owner(OWNER, "Ana"), engine, message=TelegramMessage(42, 4242, "/web"), issued=issued
+        Owner(OWNER, "Ana"), engine, message=TelegramMessage(4242, 4242, "/web"), issued=issued
     )
     assert engine.calls == []
     assert issued == [str(OWNER)]
-    assert channel.sent[0][0] == 42 and "ABCD-EFGH" in channel.sent[0][1]
+    assert channel.sent[0][0] == 4242 and "ABCD-EFGH" in channel.sent[0][1]
     logged = " ".join(str(v) for _, m, f in logger.records for v in [m, *f.values()])
     assert "ABCD-EFGH" not in logged
 
@@ -165,6 +174,41 @@ def test_web_command_gives_a_code_without_the_model() -> None:
 def test_web_command_needs_registration() -> None:
     engine = FakeEngine(ConverseResult("no", OWNER, 1))
     issued: list[str] = []
-    channel, _ = run(None, engine, message=TelegramMessage(42, 4242, "/web"), issued=issued)
+    channel, _ = run(None, engine, message=TelegramMessage(4242, 4242, "/web"), issued=issued)
     assert engine.calls == [] and issued == []
-    assert channel.sent == [(42, WEB_NOT_REGISTERED)]
+    assert channel.sent == [(4242, WEB_NOT_REGISTERED)]
+
+
+def test_known_owner_gets_the_reminder_link_backfilled() -> None:
+    owners = FakeOwners(Owner(OWNER, "Ana"))
+    run(Owner(OWNER, "Ana"), FakeEngine(ConverseResult("Hola", OWNER, 1)), owners=owners)
+    assert owners.links == [(OWNER, 4242)]
+
+
+def test_unknown_sender_gets_no_link() -> None:
+    owners = FakeOwners(None)
+    run(None, FakeEngine(ConverseResult("Hola", NEW_OWNER, 1)), owners=owners)
+    assert owners.links == []
+
+
+def test_link_failure_still_answers_and_logs_a_warning() -> None:
+    owners = FakeOwners(Owner(OWNER, "Ana"))
+    owners.link_error = RuntimeError("throttled")
+    channel, logger = run(
+        Owner(OWNER, "Ana"), FakeEngine(ConverseResult("Hola", OWNER, 1)), owners=owners
+    )
+    assert channel.sent == [(4242, "Hola")]
+    warnings = [f for level, _, f in logger.records if level == "WARNING"]
+    assert warnings and warnings[0]["action"] == "link_telegram"
+    logged = " ".join(str(v) for _, _, f in logger.records for v in f.values())
+    assert "4242" not in logged
+
+
+def test_group_chat_neither_registers_nor_links() -> None:
+    group = TelegramMessage(chat_id=-100123, sender_id=4242, text="me llamo Ana")
+    owners = FakeOwners(Owner(OWNER, "Ana"))
+    engine = FakeEngine(ConverseResult("Hola", OWNER, 1))
+    channel, _ = run(Owner(OWNER, "Ana"), engine, message=group, owners=owners)
+    assert engine.calls[0][0].telegram_id is None
+    assert owners.links == []
+    assert channel.sent == [(-100123, "Hola")]
