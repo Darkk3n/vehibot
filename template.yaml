@@ -824,10 +824,13 @@ Resources:
                   - lambda:GetProvisionedConcurrencyConfig
                 Resource:
                   - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:vehibot-${Env}-*
+              # CloudWatch authorizes DescribeAlarms against `alarm:*`, never a single alarm
+              # name, so a `vehibot-${Env}-*` pattern is denied and every alias shift fails.
+              # Read-only: alarm configuration in this account and Region.
               - Sid: RollbackAlarms
                 Effect: Allow
                 Action: cloudwatch:DescribeAlarms
-                Resource: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:vehibot-${Env}-*
+                Resource: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:*
       Tags:
         - { Key: Project, Value: vehibot }
         - { Key: Env, Value: !Ref Env }
