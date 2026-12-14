@@ -79,16 +79,18 @@ Resources:
         "POST /chat/session":
           ThrottlingBurstLimit: 5
           ThrottlingRateLimit: 1
-      CorsConfiguration:
-        AllowOrigins: !If
-          - IsProd
-          - [!Sub "https://${WebDistribution.DomainName}"]
-          - !Split
-            - ","
-            - !Join [",", [!Sub "https://${WebDistribution.DomainName}", !Ref WebOrigins]]
-        AllowMethods: [POST]
-        AllowHeaders: [content-type, authorization]
-        MaxAge: 600
+      # SAM treats an intrinsic in AllowOrigins as the whole CORS block (dropping methods,
+      # headers and max age), so the condition wraps complete configurations instead.
+      CorsConfiguration: !If
+        - IsProd
+        - AllowOrigins: [!Sub "https://${WebDistribution.DomainName}"]
+          AllowMethods: [POST]
+          AllowHeaders: [content-type, authorization]
+          MaxAge: 600
+        - AllowOrigins: !Split [",", !Sub "https://${WebDistribution.DomainName},${WebOrigins}"]
+          AllowMethods: [POST]
+          AllowHeaders: [content-type, authorization]
+          MaxAge: 600
       Tags:
         Project: vehibot
         Env: !Ref Env
