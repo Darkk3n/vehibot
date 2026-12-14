@@ -106,6 +106,42 @@ def test_sensitive_values_typed_by_the_user_are_not_stored() -> None:
     assert all("778899" not in t and "[dato guardado]" in t for t in stored)
 
 
+def test_reply_never_echoes_a_sensitive_value_the_user_just_typed() -> None:
+    def register(command: object, call: ToolCallContext) -> ToolOutcome:
+        return ToolOutcome.ok(guardado=True, alias="Taos")
+
+    llm = FakeLlm(
+        [
+            tool_reply(
+                "registrar_vehiculo",
+                {
+                    "alias": "Taos",
+                    "marca": "VW",
+                    "modelo": "Taos",
+                    "anio": 2024,
+                    "placa": "abc-123-a",
+                },  # fmt: skip
+            ),
+            text_reply("¡Listo! Registré tu **Taos** con la placa **ABC123A**."),
+        ]
+    )
+    engine, _, cipher, _ = build(llm, registrar_vehiculo=register)
+    result = engine(ask("Registra mi Taos 2024, placas abc-123-a"), CTX)
+    assert "123" not in result.text and "[dato guardado]" in result.text
+    assert cipher.reveals == []  # nothing was decrypted to build this reply
+
+
+def test_a_value_the_user_asked_to_see_is_still_revealed() -> None:
+    llm = FakeLlm(
+        [
+            tool_reply("consultar_vehiculo", {"alias": "Vocho"}),
+            text_reply("La placa del Vocho es {{PLACA:1}}."),
+        ]
+    )
+    engine, _, _, _ = build(llm, consultar_vehiculo=get_vehicle)
+    assert engine(ask("¿Cuál es la placa del Vocho?"), CTX).text == "La placa del Vocho es ABC123D."
+
+
 def test_registration_mid_conversation_unlocks_tools() -> None:
     llm = FakeLlm(
         [
