@@ -49,7 +49,7 @@ def test_every_function_rolls_back_on_its_own_errors_alarm(template: dict[str, A
         short = fn["Properties"]["FunctionName"]["Fn::Sub"]
         dims = {d["Name"]: d["Value"]["Fn::Sub"] for d in alarm["Dimensions"]}
         assert dims == {"FunctionName": short, "Resource": f"{short}:live"}, name
-        # CodeDeployRole may only describe vehibot-${Env}-* alarms.
+        # Naming rule, not an IAM scope: DescribeAlarms can't be limited by alarm name.
         assert alarm["AlarmName"]["Fn::Sub"].startswith("vehibot-${Env}-"), name
 
 
@@ -66,6 +66,22 @@ def test_codedeploy_role_is_named_and_bounded(template: dict[str, Any]) -> None:
         )
     }
     assert "lambda:InvokeFunction" not in actions
+
+
+def test_codedeploy_role_can_read_the_rollback_alarms(template: dict[str, Any]) -> None:
+    # CloudWatch authorizes DescribeAlarms against `alarm:*`; a name pattern such as
+    # `alarm:vehibot-${Env}-*` is denied and every alias shift rolls the stack back.
+    role = template["Resources"]["CodeDeployRole"]["Properties"]
+    statements = {
+        statement["Sid"]: statement
+        for policy in role["Policies"]
+        for statement in policy["PolicyDocument"]["Statement"]
+    }
+    alarms = statements["RollbackAlarms"]
+    assert alarms["Action"] == "cloudwatch:DescribeAlarms"
+    assert alarms["Resource"] == {
+        "Fn::Sub": "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:*"
+    }
 
 
 def test_schedule_runs_only_the_live_alias(template: dict[str, Any]) -> None:
