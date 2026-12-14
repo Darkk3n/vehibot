@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, DEMO, sendMessage, startSession } from "./api";
 
 type Message = { id: number; role: "user" | "bot"; text: string };
@@ -8,20 +8,26 @@ const WELCOME =
   "¡Hola! Soy VehiBot. Pregúntame por tus vehículos, documentos, servicios o lo que tengas pendiente.";
 const SUGGESTIONS = ["¿Qué tengo pendiente?", "¿Cuál es la placa del Vocho?", "Ayer le cambié el aceite"];
 
-/** Renders **bold** and line breaks as React elements, never as raw HTML. */
+/**
+ * Renders **bold** and line breaks as React elements, never as raw HTML. Each line is its own
+ * keyed fragment: a flat list would repeat keys (every line's first bold part is key 1), and
+ * React then mixes the parts up on every re-render, e.g. on each keystroke.
+ */
 function formatted(text: string): ReactNode[] {
-  return text.split("\n").flatMap((line, i) => {
-    const parts = line
-      .split(/(\*\*[^*]+\*\*)/g)
-      .map((chunk, j) =>
-        chunk.startsWith("**") && chunk.endsWith("**") ? (
-          <strong key={j}>{chunk.slice(2, -2)}</strong>
-        ) : (
-          chunk
-        ),
-      );
-    return i === 0 ? parts : [<br key={`br${i}`} />, ...parts];
-  });
+  return text.split("\n").map((line, i) => (
+    <Fragment key={i}>
+      {i > 0 && <br />}
+      {line
+        .split(/(\*\*[^*]+\*\*)/g)
+        .map((chunk, j) =>
+          chunk.startsWith("**") && chunk.endsWith("**") ? (
+            <strong key={j}>{chunk.slice(2, -2)}</strong>
+          ) : (
+            <Fragment key={j}>{chunk}</Fragment>
+          ),
+        )}
+    </Fragment>
+  ));
 }
 
 // Codes from /web are 8 Crockford base32 characters shown as XXXX-XXXX. The server
