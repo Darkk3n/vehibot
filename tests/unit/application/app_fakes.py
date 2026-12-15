@@ -1,10 +1,14 @@
 """Fake ports for application tests (imported by tests in this folder)."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
+from vehibot.application.errors import AlreadyExistsError, VersionConflictError
 from vehibot.application.ports.context import RequestContext
 from vehibot.application.ports.conversation import ChatMessage, ChatTurn, LlmReply, ToolSpec
+from vehibot.application.ports.human_check import Choice
+from vehibot.domain.entities.human_check import HumanChallenge
 from vehibot.domain.value_objects.enums import Source
 from vehibot.domain.value_objects.ids import UserId
 from vehibot.domain.value_objects.sensitive import SealedValue, SensitiveField
@@ -78,3 +82,55 @@ class FakeLogger:
 
     def error(self, message: str, **fields: object) -> None:
         self.records.append(("ERROR", message, fields))
+
+
+class FakeHumanCheckStore:
+    """In-memory HumanCheckStore with the same version and TTL rules as the real one."""
+
+    def __init__(self, clock: FakeClock | None = None) -> None:
+        self._clock = clock or FakeClock()
+        self.challenges: dict[int, HumanChallenge] = {}
+        self.verified: dict[int, datetime] = {}
+
+    def get_challenge(self, telegram_id: int) -> HumanChallenge | None:
+        challenge = self.challenges.get(telegram_id)
+        if challenge is None or challenge.stored_until <= self._clock.now():
+            return None
+        return challenge
+
+    def save_challenge(
+        self, challenge: HumanChallenge, expected_version: int | None, ctx: RequestContext
+    ) -> HumanChallenge:
+        current = self.get_challenge(challenge.telegram_id)
+        if expected_version is None and current is not None:
+            raise AlreadyExistsError("Challenge already exists")
+        if expected_version is not None and (
+            current is None or current.version != expected_version
+        ):
+            raise VersionConflictError("Challenge changed")
+        saved = replace(challenge, version=(expected_version or 0) + 1)
+        self.challenges[challenge.telegram_id] = saved
+        return saved
+
+    def mark_verified(self, telegram_id: int, expires_at: datetime, ctx: RequestContext) -> None:
+        self.verified[telegram_id] = expires_at
+
+    def is_verified(self, telegram_id: int) -> bool:
+        until = self.verified.get(telegram_id)
+        return until is not None and self._clock.now() < until
+
+
+class FakeInteractiveChannel:
+    def __init__(self) -> None:
+        self.choices: list[tuple[int, str, list[Choice]]] = []
+        self.callbacks: list[tuple[str, str | None]] = []
+        self.edits: list[tuple[int, int, str]] = []
+
+    def send_choices(self, chat_id: int, text: str, choices: Sequence[Choice]) -> None:
+        self.choices.append((chat_id, text, list(choices)))
+
+    def answer_callback(self, callback_id: str, text: str | None = None) -> None:
+        self.callbacks.append((callback_id, text))
+
+    def edit_text(self, chat_id: int, message_id: int, text: str) -> None:
+        self.edits.append((chat_id, message_id, text))

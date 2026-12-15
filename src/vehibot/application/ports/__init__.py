@@ -15,6 +15,12 @@ from vehibot.application.ports.conversation import (
     ToolSpec,
     ToolUse,
 )
+from vehibot.application.ports.human_check import (
+    ButtonPress,
+    Choice,
+    HumanCheckStore,
+    InteractiveChannel,
+)
 from vehibot.application.ports.repositories import (
     DocumentRepository,
     DueItem,
@@ -32,9 +38,11 @@ __all__ = [
     "AppLogger",
     "AuditEntry",
     "AuditLog",
+    "ButtonPress",
     "ChatChannel",
     "ChatMessage",
     "ChatTurn",
+    "Choice",
     "Clock",
     "ConversationStore",
     "DocumentRepository",
@@ -42,7 +50,9 @@ __all__ = [
     "DueItemsQuery",
     "EventRepository",
     "FieldCipher",
+    "HumanCheckStore",
     "IdGenerator",
+    "InteractiveChannel",
     "LlmClient",
     "LlmReply",
     "OwnerRepository",

@@ -281,6 +281,7 @@ At demo scale the increase is a few cents and is covered by the FREE plan credit
 ## Decisions
 
 - M1: the human check uses emoji buttons (inline keyboard), not a typed answer. The `callback_query` support it needs is reused by M6.
+- M1: 4 buttons and 3 wrong answers stay. Random tapping passes about 58 % of the time per hour, which is enough to stop floods of scripted accounts; the 1-hour block and the wrong-answer count (kept for 1 hour, even across an expired challenge) cap how fast accounts get through.
 - M2: release notes are shown on the user's next message only. No push to every user for now.
 - Item 8 is the fuel log: M7 by text, M8 from a ticket photo.
 - Releases: the `v1.1` tag went to the web logo, so the milestones ship as v1.2–v1.5; fixes go out as patch tags.
