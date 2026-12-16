@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<title>VehiBot · video demo</title>
+<!--
+  VehiBot demo video, 1920 x 1080, 80 s. Every frame is a pure function of time: seek(t) draws
+  the frame at t seconds, so render.mjs can capture it frame by frame. Opened in a browser
+  (served over http, see README) it plays in real time; ?t=42 freezes it at second 42.
+  The chats are scripted for the video, with made-up data: no real user, plate or policy.
+-->
+<style>
+  :root {
+    --pine: #1f6f5c; --pine-d: #5fbfa4; --on-d: #0d1f1a; --amber: #f2a93b;
+    --ink-d: #ecebe6; --muted: rgba(236, 235, 230, .62);
+    --display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --mono: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0a1713; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+    font-family: var(--text); color: var(--ink-d); }
+  #backdrop, #backdrop svg { position: absolute; inset: 0; }
+  .layer { position: absolute; will-change: opacity, transform; opacity: 0; }
+
+  .kicker { font: 600 22px/1 var(--text); letter-spacing: .18em; text-transform: uppercase;
+    color: var(--amber); }
+  .title { font: 700 64px/1.08 var(--display); letter-spacing: -1.2px; margin-top: 18px; }
+  .title em { font-style: normal; color: var(--pine-d); }
+  .sub { font: 400 30px/1.4 var(--text); color: var(--muted); margin-top: 20px; }
+
+  /* intro and outro */
+  .hero { left: 150px; top: 330px; display: flex; align-items: center; gap: 44px; }
+  .hero .word { font: 700 150px/1 var(--display); letter-spacing: -4px; }
+  .hero .word span { color: var(--pine-d); }
+  .tagline { left: 154px; top: 640px; width: 880px; font: 400 40px/1.3 var(--display); color: var(--ink-d); }
+  .tagline b { color: var(--pine-d); font-weight: 600; }
+  .credit { left: 154px; top: 760px; width: 800px; font: 500 26px/1.5 var(--text); color: var(--muted); }
+
+  /* problem */
+  .q { left: 150px; font: 600 58px/1.2 var(--display); letter-spacing: -1px; display: flex;
+    align-items: center; gap: 30px; }
+  .q svg { width: 64px; height: 64px; flex: none; }
+
+  /* scene captions, top right above the gauge */
+  .cap { left: 1000px; top: 96px; width: 840px; }
+  .cap .title { font-size: 58px; }
+  .cap .sub { font-size: 28px; }
+
+  /* chat card */
+  #card { left: 96px; top: 190px; width: 780px; height: 730px; border-radius: 32px;
+    background: rgba(13, 31, 26, .92); border: 1px solid rgba(236, 235, 230, .09);
+    box-shadow: 0 40px 90px rgba(0, 0, 0, .45); overflow: hidden; }
+  #card header { height: 96px; display: flex; align-items: center; gap: 18px; padding: 0 30px;
+    border-bottom: 1px solid rgba(236, 235, 230, .08); background: rgba(31, 111, 92, .14); }
+  #card header svg { width: 56px; height: 56px; }
+  #card header .name { font: 700 28px/1.1 var(--display); }
+  #card header .status { font: 400 20px/1.2 var(--text); color: var(--pine-d); margin-top: 4px; }
+  #card header .chip { margin-left: auto; font: 600 18px/1 var(--text); color: var(--on-d);
+    background: var(--amber); padding: 10px 16px; border-radius: 99px; }
+  .msgs { position: absolute; left: 0; right: 0; top: 96px; bottom: 0; padding: 30px 30px;
+    display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .msgs > * { flex: none; margin-top: 18px; }
+  .msg { max-width: 640px; padding: 18px 24px; border-radius: 24px; font: 400 25px/1.42 var(--text);
+    white-space: pre-line; }
+  .msg.user { align-self: flex-end; background: var(--pine); border-bottom-right-radius: 8px; }
+  .msg.bot { align-self: flex-start; background: #1a3a31; border-bottom-left-radius: 8px; }
+  .msg .t { display: block; text-align: right; font-size: 17px; color: rgba(236, 235, 230, .5);
+    margin-top: 6px; }
+  .msg code { font: 500 24px var(--mono); background: rgba(0, 0, 0, .22); padding: 2px 8px;
+    border-radius: 8px; }
+  .typing { align-self: flex-start; background: #1a3a31; border-radius: 24px;
+    border-bottom-left-radius: 8px; padding: 22px 26px; display: flex; gap: 10px; }
+  .typing i { width: 12px; height: 12px; border-radius: 50%; background: var(--pine-d); }
+  .typing i:last-child { background: var(--amber); }
+
+  /* security */
+  .rows { left: 150px; top: 430px; width: 1000px; display: flex; flex-direction: column; gap: 34px; }
+  .row { display: flex; align-items: center; height: 100px; gap: 28px; font: 400 32px/1.35 var(--text); }
+  .row svg { width: 56px; height: 56px; flex: none; }
+  .row b { font-weight: 600; color: var(--pine-d); }
+  .cipher { left: 1150px; top: 300px; width: 640px; }
+  .pill { font: 600 40px/1 var(--mono); padding: 26px 30px; border-radius: 20px;
+    background: rgba(13, 31, 26, .92); border: 1px solid rgba(236, 235, 230, .1);
+    white-space: nowrap; overflow: hidden; }
+  .pill-label { font: 600 18px/1 var(--text); letter-spacing: .14em; text-transform: uppercase;
+    color: var(--muted); margin: 26px 0 12px 4px; }
+
+  /* AWS */
+  .chips { left: 150px; top: 480px; width: 860px; display: flex; flex-wrap: wrap; gap: 18px; }
+  .chipx { font: 600 30px/1 var(--text); padding: 22px 28px; border-radius: 18px;
+    background: rgba(13, 31, 26, .9); border: 1px solid rgba(95, 191, 164, .28); }
+  .chipx small { font: 400 22px var(--text); color: var(--muted); margin-left: 8px; }
+  .flow { left: 150px; top: 410px; font: 500 26px/1 var(--mono); color: var(--muted); }
+  .flow b { color: var(--pine-d); font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="backdrop"></div>
+  <div id="layers"></div>
+</div>
+<script>
+'use strict';
+const FPS = 30, DURATION = 80;
+
+// ---- brand pieces ----------------------------------------------------------------------------
+const MARK = (body = '#5fbfa4', gauge = '#0d1f1a') => `<svg viewBox="0 0 64 64">
+  <path d="M20 8H44A14 14 0 0 1 58 22V34A14 14 0 0 1 44 48H24L13 57.5V47.2A14 14 0 0 1 6 34V22A14 14 0 0 1 20 8Z" fill="${body}"/>
+  <g fill="none" stroke-linecap="round">
+  <path d="M17.90 38.13A15 15 0 0 1 19.28 25.05" stroke="${gauge}" stroke-width="5"/>
+  <path d="M23.61 20.56A15 15 0 0 1 40.39 20.56" stroke="${gauge}" stroke-width="5"/>
+  <path d="M44.72 25.05A15 15 0 0 1 46.10 38.13" stroke="${gauge}" stroke-width="5.5"/>
+  <path d="M44.72 25.05A15 15 0 0 1 46.10 38.13" stroke="#f2a93b" stroke-width="2.75"/>
+  <path d="M32 33 41.5 23.5" stroke="${gauge}" stroke-width="4.5"/></g>
+  <circle cx="32" cy="33" r="4.5" fill="${gauge}"/></svg>`;
+
+// Same outline icons as docs/brand/icons (24 grid, 1.75 stroke).
+const ICON_PATHS = {
+  car: '<path d="M4 11 6 6.6A1.6 1.6 0 0 1 7.5 5.5h9a1.6 1.6 0 0 1 1.5 1.1L20 11"/><rect x="3" y="11" width="18" height="6.5" rx="1.5"/><path d="M6 17.5V20M18 17.5V20"/><circle cx="7" cy="14.25" r="1"/><circle cx="17" cy="14.25" r="1"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.3 5.2L4 17v3h3l5.4-5.4a4 4 0 0 0 5.3-5.3l-2.4 2.4-2.6-.5-.5-2.6z"/>',
+  shield: '<path d="M12 3l7 2.6v5.6c0 4.4-3 7.8-7 9.8-4-2-7-5.4-7-9.8V5.6z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.5-1.3 1.6-2 3-2s2.5.7 3 2M14 10h4.5M14 13h3.5"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10M12 14.5V17"/>',
+  chat: '<path d="M8 4h8a5 5 0 0 1 5 5v3a5 5 0 0 1-5 5H9l-4 3.5V16.2A5 5 0 0 1 3 12V9a5 5 0 0 1 5-5z"/>',
+  history: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4M12 8v4.5l3 2"/>',
+};
+const icon = (name, color = '#ecebe6') => `<svg viewBox="0 0 24 24" fill="none" stroke="${color}"
+  stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name]}</svg>`;
+
+// ---- timing helpers --------------------------------------------------------------------------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const out = x => 1 - Math.pow(1 - clamp(x), 3);
+// 0 before a, fades in over f, 1 until b, fades out over f.
+const env = (t, a, b, f = .6) => Math.min(out((t - a) / f), 1 - ease((t - (b - f)) / f));
+function keyed(t, keys) {             // smooth interpolation through [time, value] pairs
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, v1] = keys[i], [t0, v0] = keys[i - 1];
+    if (t <= t1) return v0 + (v1 - v0) * ease((t - t0) / (t1 - t0));
+  }
+  return keys[keys.length - 1][1];
+}
+
+// ---- scenes ----------------------------------------------------------------------------------
+// [start, end] in seconds.
+const S = {
+  intro: [0, 7], problem: [7, 14.5], register: [14.5, 26], service: [26, 37],
+  docs: [37, 46], remind: [46, 57], secure: [57, 65.5], aws: [65.5, 72.5], outro: [72.5, 80],
+};
+// The icon row in the background: car, odometer, calendar, wrench, shield, card, bell, lock.
+const ICON_FOR = { register: 0, service: 3, docs: 4, remind: 6, secure: 7 };
+
+const CHATS = {
+  register: {
+    kicker: '1 · Tus autos', title: 'Registra tu auto <em>escribiendo</em>, como a un amigo.',
+    sub: 'Sin formularios: VehiBot pregunta lo que falta.',
+    msgs: [
+      ['user', 0.6, 'Hola, quiero registrar mi auto'],
+      ['bot', 2.2, '¡Claro! ¿Qué marca, modelo y año es? ¿Y cómo quieres llamarlo?'],
+      ['user', 4.4, 'Nissan Versa 2019, dile Versa. Placas <code>ABC-123-D</code>, lleva 48,200 km'],
+      ['bot', 6.6, 'Listo, registré tu Versa (Nissan Versa 2019) con 48,200 km. Las placas quedaron guardadas y cifradas.'],
+    ],
+  },
+  service: {
+    kicker: '2 · Servicios', title: 'Cada servicio queda <em>en tu historial</em>.',
+    sub: 'Y VehiBot calcula el siguiente: por kilómetros o por fecha, lo que llegue primero.',
+    msgs: [
+      ['user', 0.6, 'Hoy le cambié el aceite al Versa, a los 48,350 km. Me costó $1,250'],
+      ['bot', 2.6, 'Registrado: cambio de aceite del Versa el 16/12/2026, 48,350 km, $1,250.00.\n\nEl próximo toca a los 58,350 km o el 16/06/2027, lo que llegue primero.'],
+      ['user', 5.8, '¿Qué le he hecho al Versa?'],
+      ['bot', 7.2, 'Historial del Versa:\n• 16/12/2026 · cambio de aceite · 48,350 km\n• 02/08/2026 · rotación de llantas · 43,900 km'],
+    ],
+  },
+  docs: {
+    kicker: '3 · Documentos', title: 'Póliza y tarjeta, <em>a la mano</em>.',
+    sub: 'Pregunta como hablas. Si no hay registro, te lo dice y te ofrece guardarlo.',
+    msgs: [
+      ['user', 0.6, '¿Cuándo vence el seguro del Versa?'],
+      ['bot', 2.0, 'Tu póliza de seguro del Versa vence el 31/12/2026, en 15 días.'],
+      ['user', 3.9, '¿Y la tarjeta de circulación?'],
+      ['bot', 5.3, 'Todavía no tengo la tarjeta de circulación del Versa. ¿Quieres registrarla? Dime su número y su vencimiento.'],
+    ],
+  },
+  remind: {
+    kicker: '4 · Recordatorios', title: 'Te avisa <em>antes</em> de que se te pase.',
+    sub: 'Cada mañana revisa lo que vence en los próximos 15 días y te escribe. Sin repetir el aviso en 7 días.',
+    chip: 'Jueves 17/12 · 9:00',
+    msgs: [
+      ['bot', 1.2, 'Hola, te recuerdo lo que tienes pendiente:\n\n• Versa: batería, vence el 22/12/2026 (en 5 días)\n• Versa: póliza de seguro, vence el 31/12/2026 (en 14 días)\n\nCuando lo resuelvas, avísame y lo registro.'],
+      ['user', 5.0, 'Ya le cambié la batería'],
+      ['bot', 6.6, 'Anotado: cambio de batería del Versa el 17/12/2026. La próxima toca el 17/12/2029.'],
+    ],
+  },
+};
+
+// ---- build the DOM ---------------------------------------------------------------------------
+const layers = document.getElementById('layers');
+const el = (cls, html, style = '') => {
+  const d = document.createElement('div');
+  d.className = 'layer ' + cls; d.innerHTML = html; d.style.cssText = style;
+  layers.appendChild(d); return d;
+};
+
+const L = {};
+L.heroMark = el('hero', `<div style="width:210px;height:210px">${MARK()}</div>
+  <div class="word">Vehi<span>Bot</span></div>`);
+L.tagline = el('tagline', 'Todo sobre tus autos, <b>en una conversación</b>.');
+L.introSub = el('credit', 'Datos, documentos, servicios y vencimientos de tus vehículos, en Telegram y en la web.');
+
+const QS = [['wrench', '¿Cuándo le toca el cambio de aceite?'], ['shield', '¿Cuándo vence el seguro?'],
+  ['card', '¿Dónde quedó la tarjeta de circulación?']];
+L.qs = QS.map(([ic, q], i) => el('q', icon(ic, '#5fbfa4') + q, `top:${300 + i * 130}px`));
+L.qAnswer = el('q', `<span style="color:#5fbfa4">VehiBot lo recuerda por ti.</span>`, 'top:720px');
+
+L.caps = {};
+for (const [k, c] of Object.entries(CHATS)) {
+  L.caps[k] = el('cap', `<div class="kicker">${c.kicker}</div><div class="title">${c.title}</div>
+    <div class="sub">${c.sub}</div>`);
+}
+
+L.card = el('', '', '');
+L.card.id = 'card';
+L.card.innerHTML = `<header>${MARK()}<div><div class="name">VehiBot</div>
+  <div class="status">en línea</div></div><div class="chip"></div></header>`;
+const chip = L.card.querySelector('.chip');
+L.msgs = {};
+for (const [k, c] of Object.entries(CHATS)) {
+  const box = document.createElement('div');
+  box.className = 'msgs';
+  const items = [];
+  for (const [who, at, text] of c.msgs) {
+    if (who === 'bot') {
+      const ty = document.createElement('div');
+      ty.className = 'typing'; ty.innerHTML = '<i></i><i></i><i></i>';
+      box.appendChild(ty);
+      items.push({ node: ty, kind: 'typing', from: at - 1.1, to: at });
+    }
+    const m = document.createElement('div');
+    m.className = 'msg ' + who;
+    m.innerHTML = text + `<span class="t">${who === 'bot' && k === 'remind' && at < 2 ? '9:00' : ''}</span>`;
+    box.appendChild(m);
+    items.push({ node: m, kind: 'msg', from: at });
+  }
+  L.card.appendChild(box);
+  L.msgs[k] = { box, items };
+}
+
+L.secTitle = el('', `<div class="kicker">5 · Seguridad</div>
+  <div class="title">Tus datos, <em>cifrados</em>.<br>Solo tú los ves.</div>`, 'left:150px;top:170px;width:1000px');
+const ROWS = [['lock', 'Placas, VIN, póliza y tarjeta se <b>cifran campo por campo</b> con AWS KMS.'],
+  ['chat', 'La IA <b>nunca ve</b> tus datos sensibles: trabaja con marcadores.'],
+  ['history', 'Cada vez que se descifra un dato, queda <b>una entrada de auditoría</b>.']];
+L.rows = ROWS.map(([ic, txt], i) => el('row', icon(ic, '#5fbfa4') + `<span>${txt}</span>`,
+  `left:150px;top:${430 + i * 130}px;width:820px`));
+L.cipher = el('cipher', `<div class="pill-label">Lo que escribes</div><div class="pill" id="p1"></div>
+  <div class="pill-label">Lo que se guarda</div><div class="pill" id="p2" style="color:#5fbfa4;font-size:34px"></div>
+  <div class="pill-label">Lo que ve la IA</div><div class="pill" id="p3" style="color:#f2a93b"></div>`);
+
+L.awsTitle = el('', `<div class="kicker">Hecho en AWS</div>
+  <div class="title"><em>100% serverless</em>.<br>Sin servidores encendidos esperando.</div>`,
+  'left:150px;top:170px;width:1200px');
+const CHIPS = [['AWS Lambda', ''], ['Amazon API Gateway', ''], ['Amazon SQS', ''],
+  ['Amazon DynamoDB', ''], ['AWS KMS', ''], ['Amazon Bedrock', 'Nova 2 Lite'],
+  ['EventBridge Scheduler', ''], ['S3 + CloudFront', ''], ['CloudWatch', '']];
+L.chips = CHIPS.map(([n, s], i) => el('chipx', n + (s ? `<small>${s}</small>` : ''), ''));
+const chipBox = el('chips', '', ''); chipBox.style.opacity = 1;
+L.chips.forEach(c => { c.classList.remove('layer'); c.style.opacity = 0; chipBox.appendChild(c); });
+L.flow = el('flow', 'Telegram / web <b>→</b> API Gateway <b>→</b> SQS <b>→</b> Lambda <b>→</b> Bedrock + DynamoDB <b>→</b> respuesta');
+
+L.outMark = el('hero', `<div style="width:170px;height:170px">${MARK()}</div>
+  <div class="word" style="font-size:124px">Vehi<span>Bot</span></div>`, 'top:300px');
+L.outTag = el('tagline', 'Tu auto, <b>en una conversación</b>.', 'top:560px');
+L.outCredit = el('credit', 'En Telegram y en la web.<br>Hackathon CódigoFacilito + AWS · Copilotos inteligentes', 'top:680px');
+
+// ---- background: the brand video background, with its needle, underline and icons animated ---
+let bg = null;
+async function loadBackground() {
+  const svg = await (await fetch('vehibot-video-bg.svg')).text();
+  const host = document.getElementById('backdrop');
+  host.innerHTML = svg;
+  const q = s => host.querySelector(s);
+  bg = {
+    needle: q('line[x1="1430"][y1="880"]'),
+    underline: q('rect[y="1032"]'),
+    amber: q('path[stroke="#f2a93b"][stroke-width="56"]'),
+    logo: q('g[transform="translate(96 72) scale(1.25)"]'),
+    icons: [...host.querySelectorAll('g[transform$="960) scale(1.5)"]')],
+  };
+}
+
+// ---- draw one frame --------------------------------------------------------------------------
+function show(node, o, dy = 0, scale = 1) {
+  node.style.opacity = o.toFixed(3);
+  node.style.transform = `translateY(${((1 - o) * dy).toFixed(1)}px) scale(${scale})`;
+}
+const inScene = (t, k) => t >= S[k][0] && t < S[k][1];
+const sceneEnv = (t, k, f = .6) => env(t, S[k][0], S[k][1], f);
+
+function seek(t) {
+  // Background: needle sweep, amber zone pulsing when something falls due.
+  const angle = keyed(t, [[0, 160], [2.6, 316], [14.5, 300], [16, 236], [26, 262], [37, 290],
+    [46, 300], [50.5, 352], [56.4, 352], [58, 316], [80, 316]]);
+  const a = angle * Math.PI / 180;
+  bg.needle.setAttribute('x2', (1430 + 300 * Math.cos(a)).toFixed(1));
+  bg.needle.setAttribute('y2', (880 + 300 * Math.sin(a)).toFixed(1));
+  const pulse = env(t, 50, 57, .8) * (.5 + .5 * Math.sin((t - 50) * Math.PI * 1.6));
+  bg.amber.setAttribute('stroke-opacity', (.55 + .4 * pulse).toFixed(3));
+  bg.logo.style.opacity = (1 - Math.max(sceneEnv(t, 'intro'), sceneEnv(t, 'outro'))).toFixed(3);
+
+  // Icon row: the active one brightens, the amber underline slides under it.
+  const active = Object.entries(ICON_FOR).map(([k, i]) => [i, sceneEnv(t, k, .5)]);
+  const pos = keyed(t, [[0, 0], [14.5, 0], [26, 0], [27, 3], [37, 3], [38, 4], [46, 4], [47, 6],
+    [57, 6], [58, 7], [80, 7]]);
+  bg.underline.setAttribute('x', (96 + 76 * pos).toFixed(1));
+  const ulOn = Math.max(...active.map(([, v]) => v));
+  bg.underline.style.opacity = ulOn.toFixed(3);
+  bg.icons.forEach((g, i) => {
+    let o = .38;
+    for (const [idx, v] of active) if (idx === i) o = Math.max(o, .38 + .62 * v);
+    if (inScene(t, 'problem')) {      // the problem scene lights the row one by one
+      const p = env(t, S.problem[0] + .4 + i * .25, S.problem[1], .4);
+      o = Math.max(o, .38 + .5 * p);
+    }
+    g.setAttribute('stroke-opacity', o.toFixed(3));
+  });
+
+  // Intro
+  show(L.heroMark, sceneEnv(t, 'intro'), 30);
+  show(L.tagline, env(t, 1.2, S.intro[1]), 24);
+  show(L.introSub, env(t, 2.2, S.intro[1]), 24);
+
+  // Problem
+  L.qs.forEach((n, i) => show(n, env(t, S.problem[0] + .3 + i * 1.3, S.problem[1]), 26));
+  show(L.qAnswer, env(t, S.problem[0] + 4.4, S.problem[1]), 26);
+
+  // Chats
+  let cardOn = 0;
+  for (const k of Object.keys(CHATS)) {
+    const e = sceneEnv(t, k, .5);
+    show(L.caps[k], e, 24);
+    const { box, items } = L.msgs[k];
+    box.style.opacity = e.toFixed(3);
+    box.style.display = e > 0 ? 'flex' : 'none';
+    const local = t - S[k][0];
+    for (const it of items) {
+      if (it.kind === 'typing') {
+        const on = local >= it.from && local < it.to;
+        it.node.style.display = on ? 'flex' : 'none';
+        if (on) [...it.node.children].forEach((d, j) => {
+          d.style.transform = `translateY(${(-6 * Math.max(0, Math.sin((local * 2.4 - j * .18) * Math.PI))).toFixed(1)}px)`;
+        });
+      } else {
+        // The bubble grows into place (pushing older ones up), then fades in.
+        const on = local >= it.from;
+        it.node.style.display = on ? 'block' : 'none';
+        if (on && it.h === undefined) { it.node.style.height = ''; it.h = it.node.offsetHeight; }
+        const g = out((local - it.from) / .3), p = out((local - it.from - .08) / .35);
+        it.node.style.height = g < 1 && it.h ? `${(g * it.h).toFixed(1)}px` : '';
+        it.node.style.overflow = g < 1 ? 'hidden' : '';
+        it.node.style.opacity = p.toFixed(3);
+        it.node.style.transform = `translateY(${((1 - p) * 14).toFixed(1)}px)`;
+      }
+    }
+    cardOn = Math.max(cardOn, e);
+  }
+  const chatSpan = env(t, S.register[0], S.remind[1], .6);
+  show(L.card, chatSpan, 40);
+  const remindOn = sceneEnv(t, 'remind', .5);
+  chip.textContent = CHATS.remind.chip;
+  chip.style.opacity = remindOn.toFixed(3);
+  L.card.querySelector('.status').textContent = remindOn > .5 ? 'recordatorio diario' : 'en línea';
+
+  // Security: the plate as typed, as stored, and as the model sees it.
+  show(L.secTitle, sceneEnv(t, 'secure'), 24);
+  L.rows.forEach((n, i) => show(n, env(t, S.secure[0] + .6 + i * .9, S.secure[1]), 24));
+  show(L.cipher, env(t, S.secure[0] + .4, S.secure[1]), 24);
+  const local = t - S.secure[0];
+  document.getElementById('p1').textContent = 'ABC-123-D';
+  document.getElementById('p2').textContent = scramble('01 00b8 0102 7c4e 9a1f…', local - 1.6, 1.4);
+  document.getElementById('p3').textContent = scramble('{{PLACA:veh1}}', local - 3.0, 1.0);
+
+  // AWS
+  show(L.awsTitle, sceneEnv(t, 'aws'), 24);
+  L.chips.forEach((c, i) => {
+    const p = env(t, S.aws[0] + .5 + i * .22, S.aws[1], .4);
+    c.style.opacity = p.toFixed(3);
+    c.style.transform = `translateY(${((1 - p) * 20).toFixed(1)}px)`;
+  });
+  show(L.flow, env(t, S.aws[0] + 3, S.aws[1]), 16);
+
+  // Outro
+  show(L.outMark, sceneEnv(t, 'outro', .8), 30);
+  show(L.outTag, env(t, S.outro[0] + .8, DURATION + 1, .8), 24);
+  show(L.outCredit, env(t, S.outro[0] + 1.6, DURATION + 1, .8), 24);
+}
+
+// Reveals `text` left to right over `dur` seconds, with hex noise ahead of the cursor.
+function scramble(text, x, dur) {
+  if (x <= 0) return '·';
+  const n = Math.floor(clamp(x / dur) * text.length);
+  const hex = '0123456789abcdef';
+  let s = text.slice(0, n);
+  for (let i = n; i < Math.min(text.length, n + 4); i++) s += hex[(i * 7 + Math.floor(x * 30)) % 16];
+  return s;
+}
+
+// ---- entry points ------------------------------------------------------------------------------
+window.FPS = FPS; window.DURATION = DURATION;
+window.ready = (async () => {
+  await loadBackground();
+  await document.fonts.ready;
+  window.seek = seek;
+  const params = new URLSearchParams(location.search);
+  if (params.has('t')) { seek(Number(params.get('t'))); return; }
+  if (params.has('render')) { seek(0); return; }
+  const start = performance.now();
+  const loop = now => { seek(((now - start) / 1000) % DURATION); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
