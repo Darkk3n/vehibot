@@ -124,7 +124,9 @@ web/   tests/{unit,integration}/   docs/   .github/workflows/{ci,deploy-dev,depl
 - Every stage's PR updates `README.md`: the "Progress" table and any section the stage changes.
 
 ## Workflow
-- One branch per task (`feat/03-cifrado-sobre`); the other person reviews the PR before merging to `main`.
+- Every new feature starts with a GitHub issue, opened before the branch. Create it with the GitHub MCP (`gh issue create` if the MCP is unavailable), following `.github/ISSUE_TEMPLATE/feature.yml`: summary, user story, scope (in / out), acceptance criteria as testable Given/When/Then items, technical notes (data, tools, IAM, security review needed or not), owners, and the roadmap milestone and release it belongs to. Label it `enhancement`. Acceptance criteria come from the milestone's "Done when" in `docs/roadmap.md`, made concrete; never invent scope the roadmap doesn't have.
+- The branch carries the issue number (`feat/40-human-check`), and the PR body says `Closes #<issue>`. A feature PR without a linked issue is not ready for review. Bug fixes and chores link an issue when one exists.
+- One branch per task; the other person reviews the PR before merging to `main`.
 - Audit before every commit and before opening or updating a PR: run the `/code-review` skill on the diff. Also run `/security-review` when the change touches IAM, `template.yaml`, `infra/`, encryption, auth, logging or handlers. Fix the findings, or explain in the PR why one is not fixed. `make lint` and `make test` must pass too. The human reviewer still approves the PR; the audit doesn't replace that.
 - If behind schedule, cut stage 4 scope (spending summary, km estimation), never encryption.
 
