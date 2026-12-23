@@ -27,7 +27,7 @@ Still open from stage 5:
 |---|---|---|
 | **v1.2** | M1 Onboarding and trust · M2 What's new | Every new user goes through M1; M2 is how existing users find out about v1.2 and later releases. |
 | **v1.3** | M3 Richer policy · M4 Vehicle features · M7 Fuel log | M3 and M4 extend entities that already exist; M7 is the most frequent thing a user will log, and it starts the cost history. |
-| **v1.4** | M5 Car wash · M6 Feedback | M5 needs a new interval unit and reminder rule; M6 is worth more once users have had time to use M1–M5. |
+| **v1.4** | M5 Car wash · M6 Feedback | M5 needs a new interval unit and reminder rule; M6 (rating, suggestions and reactions to replies) is worth more once users have had time to use M1–M5. |
 | **v1.5** | M8 Fuel ticket photo | The first image input: it changes the MVP scope, so it ships on its own, after M7 has proved the data model by text. |
 
 Cross-cutting rules for every milestone:
@@ -174,6 +174,8 @@ Example: "mi Jetta es Comfortline, blanco, usa Premium, rines de aluminio, tiene
 
 ## M6 Feedback (item 5)
 
+Two signals: a rating the bot asks for now and then, and the reactions users leave on individual replies without being asked.
+
 ### When to ask
 
 The ask must not get in the way. An **interaction** is a user message that got a successful reply (errors and the human check don't count). The owner profile keeps `interactionCount`, `lastFeedbackAskedOn` and `feedbackDeclines`.
@@ -204,9 +206,44 @@ After 3 dismissals in a row, never ask unprompted again; `/opinion` still works.
 - The rating is also emitted as a CloudWatch metric (EMF, dimensions `Env`, `appVersion`): average and count per release with no table reads.
 - The team reads suggestions with a small script in `scripts/` that queries `GSI2` with a human login. The `motor` role only writes feedback; it gets no `Query` on `GSI2`. New `GSI2` on the table is a template change (security review).
 
-**Done when:** a test user reaches the threshold and gets the rating at the end of a finished task; rating and suggestion are stored and the metric shows up; dismissing pushes the next ask 60 days out; `/opinion` works anytime.
+### Reactions to replies
 
-**Owners:** Gerardo (asking flow, buttons, `/opinion`); Francisco (counters, feedback item, `GSI2`, metric, script).
+The user reacts to a bot reply in Telegram (👍, ❤, 👎…) and we store it with what that reply was about. It shows how each answer landed, not just the overall opinion.
+
+- **Silent:** a reaction gets no reply, never reaches the model and doesn't count as an interaction.
+- **Sentiment in code:** a fixed table in `domain` maps each emoji to `positive` (👍 ❤ 🔥 👏 🎉 🙏), `negative` (👎 😢 😡 🤬 💩 🤮) or `neutral` (everything else, including custom emoji). The emoji is stored too, so the table can change later.
+- **Changing or removing it:** one item per bot message, holding the latest reaction. Removing it sets the sentiment to `none` (no physical deletes). SQS can deliver out of order, so an update older than the stored one (reaction date, then `update_id`) is ignored.
+- **Knowing which reply it was:** a reaction carries only the message id. `sendMessage` returns that id, so the `ChatChannel` port returns the ids it sent and the engine saves a small context item per message (a long reply split in several messages shares one `requestId`). If saving it fails, log it and go on; never resend the reply.
+- **No context item, no record:** reactions to the user's own messages, or to replies older than 30 days, are ignored.
+
+| Item | PK | SK | GSI2PK / GSI2SK | Attributes | TTL |
+|---|---|---|---|---|---|
+| Reply context | `USER#<userId>` | `REPLY#telegram#<messageId>` | – | `replyRequestId`, `tools` (names only), `outcome` (`answered` \| `saved` \| `asked` \| `no_record` \| `error`), `appVersion`, `sentAt` | 30 days |
+| Reaction | `USER#<userId>` | `REACTION#telegram#<messageId>` | `REACTION` / `<reactedAt>#<userId>` | `emoji`, `sentiment`, `reactedAt`, `reactionUpdateId`, plus the reply context copied from above | – |
+
+- **Privacy:** neither item holds the user's message or the bot's reply. Logs carry the sentiment and `requestId`, never the Telegram id. `/privacidad` gains a line saying that reactions are saved to improve the bot.
+- **Metrics (EMF, dimensions `Env`, `appVersion`):** replies sent by `outcome`, and reactions by sentiment as they arrive. The current totals come from the items, since a changed reaction is counted again in the metric.
+- **Channel changes (security review):** the webhook accepts `message_reaction` from private chats only, with the same secret check and dedupe; the queue message gains a type; `setWebhook` adds `"message_reaction"` to `allowed_updates`, because Telegram doesn't send it by default. No new IAM actions: the engine already has Get/Put/Update on the table.
+- **Out for now:** the web chat, and reactions to daily reminders (the reminders role can't write new items).
+
+### Later: admin evaluation
+
+Not part of v1.4; it becomes its own milestone once there is data. The goal is for the team to see how users feel and whether the bot is helping. The items and metrics above are captured from the start, so most of this can be answered from day one of v1.4:
+
+| Question | From |
+|---|---|
+| How do users feel? | Positive and negative share of reactions, average rating, trend per release |
+| Do they interact? | Replies sent per week and the share that get a reaction. Active users need a new count (see below) |
+| Which responses work? | Sentiment by tool and by `outcome` |
+| Is the bot helping? | Share of replies that end in `answered` or `saved` against `no_record` or `error`, from the replies metric |
+
+- Few people react, and mostly when very happy or annoyed: always show the number of reactions next to a percentage, and read it together with `outcome`.
+- Starts as an extension of the feedback script (`GSI2`, human login). An admin page needs its own access control, so it's a separate decision. Results are aggregated; no Telegram ids, names or vehicle data.
+- Active users can't be counted from this data without a table scan: the milestone has to add a source for it (for example a daily activity item in `GSI2`).
+
+**Done when:** a test user reaches the threshold and gets the rating at the end of a finished task; rating and suggestion are stored and the metric shows up; dismissing pushes the next ask 60 days out; `/opinion` works anytime; a 👍 on a reply is stored with its tools and outcome, changing it to 👎 updates the same item, removing it leaves `none`, and none of the three triggers a reply or a Bedrock call.
+
+**Owners:** Gerardo (asking flow, buttons, `/opinion`, `message_reaction` updates, message ids from `sendMessage`); Francisco (counters, feedback, reply context and reaction items, sentiment table, `GSI2`, metrics, script).
 
 ---
 
@@ -277,6 +314,8 @@ At demo scale the increase is a few cents and is covered by the FREE plan credit
 
 - M8 changes the "no images" rule in `CLAUDE.md`: agree on it as a team before starting it.
 - First prod canary: it runs on the first release that changes function code (expected v1.2). Watch the rollback alarms during the 5 minutes.
+- M6 reactions: Telegram's docs say the bot must be an administrator to get `message_reaction`, and we found nothing there about private chats. Confirm with the test bot that they arrive in a one-to-one chat before building it. If they don't, use 👍/👎 inline buttons under the reply.
+- M6 admin evaluation: judging the wording of a reply would mean storing its text, scrubbed and with the user's consent. Not planned; decide it with the admin milestone.
 
 ## Decisions
 
@@ -285,3 +324,4 @@ At demo scale the increase is a few cents and is covered by the FREE plan credit
 - Item 8 is the fuel log: M7 by text, M8 from a ticket photo.
 - Releases: the `v1.1` tag went to the web logo, so the milestones ship as v1.2–v1.5; fixes go out as patch tags.
 - M8 reads the ticket in a dedicated Converse call without tools, not inside the tool-use loop (about 6× cheaper per photo).
+- M6: reactions to replies are part of the feedback milestone (v1.4), stored without message text. The admin evaluation comes later, as its own milestone.
