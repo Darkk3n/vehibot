@@ -1,0 +1,68 @@
+name: Feature
+description: A new feature or roadmap item. Every feature PR must link one of these.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: milestone
+    attributes:
+      label: Roadmap milestone and release
+      description: Section of docs/roadmap.md this belongs to.
+      placeholder: "M1 Onboarding and trust · v1.2"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What changes for the user, in two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: User story
+      placeholder: "Como dueño de un vehículo, quiero …, para …"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What is in, and what is explicitly out (link CLAUDE.md "MVP scope" if it changes).
+      value: |
+        **In**
+        -
+
+        **Out**
+        -
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable items, one per behaviour. Start from the milestone's "Done when".
+      value: |
+        - [ ] **Given** … **when** … **then** …
+        - [ ] **Given** … **when** … **then** …
+        - [ ] Unit tests with fake ports cover the new rules; `make lint` and `make test` pass
+        - [ ] README "Progress" and affected docs updated
+    validations:
+      required: true
+  - type: textarea
+    id: technical
+    attributes:
+      label: Technical notes
+      description: Data items and keys, ports, tools (new or new arguments), IAM or template changes, logging, cost.
+      value: |
+        - **Data:**
+        - **Ports / use cases:**
+        - **Tools:**
+        - **IAM / template:**
+        - **Security review needed:** yes / no (handlers, IAM, template, encryption, auth or logging)
+  - type: input
+    id: owners
+    attributes:
+      label: Owners
+      placeholder: "Francisco (…) · Gerardo (…)"
