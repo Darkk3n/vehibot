@@ -1,6 +1,6 @@
 # Roadmap after v1.0
 
-v1.0 covers the MVP (registration, vehicles, policy and registration card, events, maintenance plans with reminders, natural-language queries, field-level encryption). This roadmap adds eight milestones in four releases. Each milestone is one or more branches and PRs, following the usual rules: ports agreed in a PR first, `/code-review` (plus `/security-review` when it touches handlers, IAM, encryption or logging), README "Progress" updated.
+v1.0 covers the MVP (registration, vehicles, policy and registration card, events, maintenance plans with reminders, natural-language queries, field-level encryption). This roadmap adds eight milestones in four releases. Each milestone is one or more GitHub issues (feature template, with acceptance criteria), each with its own branch and PR that closes it, following the usual rules: ports agreed in a PR first, `/code-review` (plus `/security-review` when it touches handlers, IAM, encryption or logging), README "Progress" updated.
 
 ## Where we are (15/12/2026)
 
