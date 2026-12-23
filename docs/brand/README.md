@@ -40,3 +40,22 @@ Run these in PowerShell, where `$PWD` is a Windows path. `msedge` is not on `PAT
 `web/public/apple-touch-icon.png` is a copy of `vehibot-avatar-512.png`; copy it again too.
 
 After changing the mark, update the design system too, so the two stay the same.
+
+## Demo video
+
+`video/vehibot-demo.mp4` is the 80-second demo video (1920 × 1080, 30 fps, silent, Mexican Spanish): what VehiBot solves, four scripted chats (register a car, log a service, ask about documents, the daily reminder), field encryption and the AWS services it runs on. The chats are scripted with made-up data (the Versa, plate `ABC-123-D`); they follow the bot's real wording, but they are not a recording.
+
+| File | Use |
+|---|---|
+| `video/vehibot-video-bg.svg`, `.png` | The background: logo, the gauge and the icon row, 1920 × 1080. Use it behind screen recordings too |
+| `video/demo.html` | The video's source. Each frame is a function of time; the page animates the background's needle, amber zone, icons and underline |
+| `video/render.mjs` | Renders `demo.html` to the MP4 with headless Edge or Chrome and ffmpeg (see `docs/prerequisites.md`). No npm packages |
+
+To change it, edit the scenes and chats at the top of the `<script>` in `demo.html`, preview, then render. From the repo root:
+
+```
+node docs/brand/video/render.mjs --still 23                # one frame as PNG, to check a layout
+node docs/brand/video/render.mjs                           # the whole video, about 4 minutes
+```
+
+To watch it live in a browser, serve the folder (`npx serve docs/brand/video`, or any static server) and open `demo.html`; add `?t=42` to freeze it at second 42. Opening the file directly doesn't work, because it fetches the background SVG.

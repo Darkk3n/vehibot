@@ -20,7 +20,8 @@ The commands assume the repo root as the working directory. Windows examples use
 | cfn-guard (optional, `make guard`; CI always runs it) | 3.4.0 | download `cfn-guard-v3-x86_64-windows-latest.tar.gz` from the [3.4.0 release](https://github.com/aws-cloudformation/cloudformation-guard/releases/tag/3.4.0), extract, put `cfn-guard.exe` on `PATH` | `brew install cloudformation-guard` (or the `cfn-guard-v3-*-macos/ubuntu-latest.tar.gz` asset of the same release) | `cfn-guard --version` |
 | actionlint (optional, workflow lint) | ≥ 1.7 | `winget install --id rhysd.actionlint -e` | `brew install actionlint` | `actionlint --version` |
 | pnpm (web chat dependencies) | 9+ | `npm install -g pnpm` | `brew install pnpm` | `pnpm --version` |
-| Edge or Chrome (optional, re-export the Telegram avatar PNGs in `docs/brand`) | any recent | Edge is preinstalled; or `winget install --id Google.Chrome -e` | `brew install --cask google-chrome` / distro package | `msedge --version` or `google-chrome --version` |
+| Edge or Chrome (optional, re-export the Telegram avatar PNGs and render the demo video in `docs/brand`) | any recent | Edge is preinstalled; or `winget install --id Google.Chrome -e` | `brew install --cask google-chrome` / distro package | `msedge --version` or `google-chrome --version` |
+| ffmpeg (optional, render the demo video in `docs/brand/video`) | ≥ 6 | `winget install --id Gyan.FFmpeg -e` | `brew install ffmpeg` / distro package | `ffmpeg -version` |
 
 Notes:
 - After a `winget` install, open a new terminal so the updated `PATH` is picked up.
